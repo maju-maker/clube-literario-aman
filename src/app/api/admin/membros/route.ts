@@ -29,7 +29,7 @@ async function validarAdmin(request: Request) {
   return { user, supabaseAdmin };
 }
 
-// LISTAR TODOS OS MEMBROS
+// LISTAR MEMBROS + SOLICITAÇÕES PENDENTES
 export async function GET(request: Request) {
   try {
     if (!supabaseServiceKey) {
@@ -44,22 +44,32 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
     }
 
-    const { data: perfis, error } = await adminCtx.supabaseAdmin
-      .from('perfis')
-      .select('*')
-      .order('nome_guerra', { ascending: true });
+    const [perfisRes, solRes] = await Promise.all([
+      adminCtx.supabaseAdmin
+        .from('perfis')
+        .select('*')
+        .order('nome_guerra', { ascending: true }),
+      adminCtx.supabaseAdmin
+        .from('solicitacoes_acesso')
+        .select('*')
+        .eq('status', 'pendente')
+        .order('criado_em', { ascending: true }),
+    ]);
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    if (perfisRes.error) {
+      return NextResponse.json({ error: perfisRes.error.message }, { status: 400 });
     }
 
-    return NextResponse.json({ membros: perfis });
+    return NextResponse.json({
+      membros: perfisRes.data || [],
+      solicitacoes: solRes.data || [],
+    });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
   }
 }
 
-// CADASTRAR NOVO CADETE
+// CADASTRAR CADETE MANUALMENTE OU APROVAR SOLICITAÇÃO (INSCRIÇÃO / RENOVAÇÃO)
 export async function POST(request: Request) {
   try {
     if (!supabaseServiceKey) {
@@ -75,6 +85,85 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+
+    // FLUXO 1: APROVAR OU RECUSAR SOLICITAÇÃO DA TELA INICIAL
+    if (body.acao === 'processar_solicitacao') {
+      const { solicitacao_id, decisao } = body;
+
+      const { data: sol, error: solErr } = await adminCtx.supabaseAdmin
+        .from('solicitacoes_acesso')
+        .select('*')
+        .eq('id', solicitacao_id)
+        .single();
+
+      if (solErr || !sol) {
+        return NextResponse.json({ error: 'Solicitação não encontrada.' }, { status: 404 });
+      }
+
+      if (decisao === 'recusar') {
+        await adminCtx.supabaseAdmin
+          .from('solicitacoes_acesso')
+          .update({ status: 'recusado', senha_escolhida: null })
+          .eq('id', solicitacao_id);
+        return NextResponse.json({ success: true });
+      }
+
+      // Se for NOVO MEMBRO: cria usuário no Auth + perfil
+      if (sol.tipo === 'novo') {
+        const { data: authData, error: authError } =
+          await adminCtx.supabaseAdmin.auth.admin.createUser({
+            email: sol.email.trim(),
+            password: sol.senha_escolhida || 'Aman@2026',
+            email_confirm: true,
+          });
+
+        if (authError || !authData.user) {
+          return NextResponse.json(
+            { error: authError?.message || 'Erro ao criar conta do novo membro.' },
+            { status: 400 }
+          );
+        }
+
+        await adminCtx.supabaseAdmin.from('perfis').upsert({
+          id: authData.user.id,
+          nome_guerra: sol.nome_guerra.trim(),
+          turma_subunidade: sol.turma_subunidade.trim(),
+          is_admin: false,
+        });
+      } else if (sol.tipo === 'renovacao') {
+        // Se for RENOVAÇÃO: localiza o usuário pelo e-mail e atualiza turma/nome de guerra
+        const { data: usersList } = await adminCtx.supabaseAdmin.auth.admin.listUsers();
+        const usuarioExistente = usersList?.users?.find(
+          (u) => u.email?.toLowerCase() === sol.email.trim().toLowerCase()
+        );
+
+        if (!usuarioExistente) {
+          return NextResponse.json(
+            {
+              error:
+                'E-mail não encontrado nos cadastros antigos. Aprove como Novo Membro ou verifique o e-mail.',
+            },
+            { status: 400 }
+          );
+        }
+
+        await adminCtx.supabaseAdmin.from('perfis').upsert({
+          id: usuarioExistente.id,
+          nome_guerra: sol.nome_guerra.trim(),
+          turma_subunidade: sol.turma_subunidade.trim(),
+        });
+      }
+
+      // Marca solicitação como aprovada e limpa a senha temporária do banco
+      await adminCtx.supabaseAdmin
+        .from('solicitacoes_acesso')
+        .update({ status: 'aprovado', senha_escolhida: null })
+        .eq('id', solicitacao_id);
+
+      return NextResponse.json({ success: true });
+    }
+
+    // FLUXO 2: CADASTRO MANUAL DIRETO PELO ADMIN
     const { email, password, nome_guerra, turma_subunidade, is_admin } = body;
 
     if (!email || !password || !nome_guerra || !turma_subunidade) {
@@ -84,7 +173,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Cria o usuário no Supabase Auth já com e-mail confirmado
     const { data: authData, error: authError } =
       await adminCtx.supabaseAdmin.auth.admin.createUser({
         email: email.trim(),
@@ -99,7 +187,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Insere ou atualiza os dados na tabela perfis
     const { error: perfilError } = await adminCtx.supabaseAdmin.from('perfis').upsert({
       id: authData.user.id,
       nome_guerra: nome_guerra.trim(),
