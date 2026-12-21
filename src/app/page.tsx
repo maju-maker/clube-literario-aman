@@ -24,6 +24,85 @@ import {
   Check,
 } from 'lucide-react';
 
+// Lista estruturada de Turmas / Subunidades da AMAN
+// Você pode editar ou adicionar turmas específicas aqui a qualquer momento
+const TURMAS_AMAN = [
+  {
+    grupo: '1º Ano — Curso Básico',
+    opcoes: [
+      '1º Ano - B1',
+      '1º Ano - B2',
+      '1º Ano - B3',
+      '1º Ano - B4',
+      '1º Ano - B5',
+      '1º Ano - B6',
+      '1º Ano - B7',
+      '1º Ano - B8',
+      '1º Ano - B9',
+      '1º Ano - B10',
+      '1º Ano - B11',
+      '1º Ano - B12',
+    ],
+  },
+  {
+    grupo: '2º Ano — Cursos',
+    opcoes: [
+      '2º Ano Inf - I1',
+      '2º Ano Inf - I2',
+      '2º Ano Inf - I3',
+      '2º Ano Inf - I4',
+      '2º Ano Cav - C1',
+      '2º Ano Cav - C2',
+      '2º Ano Eng - E1',
+      '2º Ano Eng - E2',
+      '2º Ano Art - A1',
+      '2º Ano Art - A2',
+      '2º Ano Com - CM1',
+      '2º Ano Mat Bel - MB1',
+      '2º Ano Int - S1',
+      '2º Ano Int - S2',
+    ],
+  },
+  {
+    grupo: '3º Ano — Cursos',
+    opcoes: [
+      '3º Ano Inf - I5',
+      '3º Ano Inf - I6',
+      '3º Ano Inf - I7',
+      '3º Ano Inf - I8',
+      '3º Ano Cav - C3',
+      '3º Ano Cav - C4',
+      '3º Ano Eng - E3',
+      '3º Ano Eng - E4',
+      '3º Ano Art - A3',
+      '3º Ano Art - A4',
+      '3º Ano Com - CM2',
+      '3º Ano Mat Bel - MB2',
+      '3º Ano Int - S3',
+      '3º Ano Int - S4',
+    ],
+  },
+  {
+    grupo: '4º Ano — Cursos',
+    opcoes: [
+      '4º Ano Inf - I9',
+      '4º Ano Inf - I10',
+      '4º Ano Inf - I11,
+      '4º Ano Inf - I12',
+      '4º Ano Cav - C5',
+      '4º Ano Cav - C6',
+      '4º Ano Eng - E5',
+      '4º Ano Eng - E6',
+      '4º Ano Art - A5',
+      '4º Ano Art - A6',
+      '4º Ano Com - CM3',
+      '4º Ano Mat Bel - MB3',
+      '4º Ano Int - S5',
+      '4º Ano Int - S6',
+    ],
+  },
+  {
+
 interface Perfil {
   id: string;
   nome_guerra: string;
@@ -198,14 +277,23 @@ export default function BibliotecaApp() {
 
   async function handleEnviarCadastro(e: React.FormEvent) {
     e.preventDefault();
+    if (!solTurmaSubunidade) {
+      alert('Por favor, selecione sua Turma / Subunidade.');
+      return;
+    }
+    if (!solTelefone.trim()) {
+      alert('Por favor, informe seu número de WhatsApp.');
+      return;
+    }
+
     setEnviandoSolicitacao(true);
 
     const { error } = await supabase.from('solicitacoes_acesso').insert({
       tipo: 'novo',
       nome_guerra: solNomeGuerra.trim(),
-      turma_subunidade: solTurmaSubunidade.trim(),
+      turma_subunidade: solTurmaSubunidade,
       email: solEmail.trim(),
-      telefone: solTelefone.trim() || null,
+      telefone: solTelefone.trim(),
       senha_escolhida: solSenha,
     });
 
@@ -215,7 +303,7 @@ export default function BibliotecaApp() {
       alert('Erro ao enviar cadastro: ' + error.message);
     } else {
       alert(
-        'Cadastro enviado com sucesso! Assim que a Coordenação do Clube Literário aprovar, você poderá entrar com o e-mail e a senha escolhidos.'
+        'Cadastro enviado com sucesso! Assim que a Coordenação do Clube Literário aprovar, você poderá entrar com o e-mail e a senha escolhidos e será adicionado ao grupo do WhatsApp.'
       );
       setSolNomeGuerra('');
       setSolTurmaSubunidade('');
@@ -555,6 +643,10 @@ export default function BibliotecaApp() {
   async function cadastrarCadete(e: React.FormEvent) {
     e.preventDefault();
     if (!session?.access_token) return;
+    if (!novaTurmaSubunidade) {
+      alert('Selecione a Turma / Subunidade do cadete.');
+      return;
+    }
     setSalvandoCadete(true);
 
     const res = await fetch('/api/admin/membros', {
@@ -748,22 +840,48 @@ export default function BibliotecaApp() {
                     placeholder="Ex.: Cad Silva"
                     value={solNomeGuerra}
                     onChange={(e) => setSolNomeGuerra(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Ano / Curso ou SU *
+                    Ano / Curso / Turma (SU) *
                   </label>
-                  <input
-                    type="text"
+                  <select
                     required
-                    placeholder="Ex.: 3º Ano / Inf"
                     value={solTurmaSubunidade}
                     onChange={(e) => setSolTurmaSubunidade(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  >
+                    <option value="">Selecione sua turma...</option>
+                    {TURMAS_AMAN.map((grupo) => (
+                      <optgroup key={grupo.grupo} label={grupo.grupo}>
+                        {grupo.opcoes.map((opcao) => (
+                          <option key={opcao} value={opcao}>
+                            {opcao}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  WhatsApp (com DDD) *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="Ex.: (24) 99999-9999"
+                  value={solTelefone}
+                  onChange={(e) => setSolTelefone(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                />
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Usado para adicioná-lo(a) ao grupo oficial do Clube Literário.
+                </p>
               </div>
 
               <div>
@@ -776,20 +894,7 @@ export default function BibliotecaApp() {
                   placeholder="cadete@exemplo.com"
                   value={solEmail}
                   onChange={(e) => setSolEmail(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  WhatsApp (opcional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="(24) 99999-9999"
-                  value={solTelefone}
-                  onChange={(e) => setSolTelefone(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -804,7 +909,7 @@ export default function BibliotecaApp() {
                   placeholder="Mínimo 6 caracteres"
                   value={solSenha}
                   onChange={(e) => setSolSenha(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -1673,187 +1778,12 @@ export default function BibliotecaApp() {
                               {sol.turma_subunidade} • {sol.email}
                             </p>
                             {sol.telefone && (
-                              <p className="text-[11px] text-slate-500">WhatsApp: {sol.telefone}</p>
+                              <p className="text-xs font-medium text-emerald-700 mt-0.5">
+                                WhatsApp: {sol.telefone}
+                              </p>
                             )}
                           </div>
                         </div>
 
                         <div className="flex gap-2 pt-1">
                           <button
-                            disabled={processandoSolId === sol.id}
-                            onClick={() => processarSolicitacao(sol.id, 'recusar')}
-                            className="flex-1 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold"
-                          >
-                            Recusar
-                          </button>
-                          <button
-                            disabled={processandoSolId === sol.id}
-                            onClick={() => processarSolicitacao(sol.id, 'aprovar')}
-                            className="flex-1 py-1.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            {processandoSolId === sol.id ? 'Processando...' : 'Aprovar'}
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : (
-                <>
-                  {/* Formulário Cadastro Manual */}
-                  <form
-                    onSubmit={cadastrarCadete}
-                    className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3"
-                  >
-                    <p className="text-xs font-bold text-[#0B2273]">
-                      Cadastrar Cadete Manualmente
-                    </p>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-xs font-medium text-slate-700">
-                          Nome de Guerra *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Ex.: Cad Silva"
-                          value={novoNomeGuerra}
-                          onChange={(e) => setNovoNomeGuerra(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-slate-700">
-                          Ano / Curso ou SU *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Ex.: 3º Ano / Inf"
-                          value={novaTurmaSubunidade}
-                          onChange={(e) => setNovaTurmaSubunidade(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-xs font-medium text-slate-700">
-                          E-mail de acesso *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          placeholder="cadete@exemplo.com"
-                          value={novoEmailCadete}
-                          onChange={(e) => setNovoEmailCadete(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-slate-700">
-                          Senha inicial *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          minLength={6}
-                          placeholder="Mínimo 6 caracteres"
-                          value={novaSenhaCadete}
-                          onChange={(e) => setNovaSenhaCadete(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
-                      <input
-                        type="checkbox"
-                        checked={novoIsAdmin}
-                        onChange={(e) => setNovoIsAdmin(e.target.checked)}
-                        className="rounded text-[#0B2273] focus:ring-[#0B2273]"
-                      />
-                      Conceder acesso de Administrador (pode gerenciar livros e membros)
-                    </label>
-
-                    <button
-                      type="submit"
-                      disabled={salvandoCadete}
-                      className="w-full py-2 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
-                    >
-                      {salvandoCadete ? 'Cadastrando...' : 'Criar Conta do Cadete'}
-                    </button>
-                  </form>
-
-                  {/* Lista de Membros Cadastrados */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-slate-700">
-                      Membros Cadastrados ({membros.length})
-                    </p>
-
-                    {carregandoMembros ? (
-                      <p className="text-xs text-slate-500 text-center py-4">
-                        Carregando lista...
-                      </p>
-                    ) : (
-                      membros.map((m) => (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-semibold text-slate-900 truncate">
-                                {m.nome_guerra}
-                              </span>
-                              {m.is_admin && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
-                                  Admin
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500 truncate">{m.turma_subunidade}</p>
-                          </div>
-
-                          {m.id !== session.user.id && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                onClick={() => alternarAdminMembro(m)}
-                                title={
-                                  m.is_admin
-                                    ? 'Remover permissão de Admin'
-                                    : 'Tornar Administrador'
-                                }
-                                className={`p-1.5 rounded-lg border text-xs ${
-                                  m.is_admin
-                                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                    : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                                }`}
-                              >
-                                <Shield className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => excluirMembro(m)}
-                                title="Remover membro"
-                                className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
