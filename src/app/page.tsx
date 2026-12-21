@@ -19,6 +19,7 @@ import {
   Users,
   Shield,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 
 interface Perfil {
@@ -100,6 +101,16 @@ export default function BibliotecaApp() {
   const [qtd, setQtd] = useState(1);
   const [arquivoCapa, setArquivoCapa] = useState<File | null>(null);
   const [enviandoLivro, setEnviandoLivro] = useState(false);
+
+  // Modal Editar Livro (Admin)
+  const [livroEditando, setLivroEditando] = useState<Livro | null>(null);
+  const [editTitulo, setEditTitulo] = useState('');
+  const [editAutor, setEditAutor] = useState('');
+  const [editEditora, setEditEditora] = useState('');
+  const [editCategoria, setEditCategoria] = useState('');
+  const [editQtdTotal, setEditQtdTotal] = useState(1);
+  const [editArquivoCapa, setEditArquivoCapa] = useState<File | null>(null);
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
 
   // Modal Gestão de Membros (Admin)
   const [modalMembros, setModalMembros] = useState(false);
@@ -314,6 +325,105 @@ export default function BibliotecaApp() {
       setQtd(1);
       setArquivoCapa(null);
       setModalNovoLivro(false);
+      carregarDados(session.user.id);
+    }
+  }
+
+  // FUNÇÕES DE EDIÇÃO E EXCLUSÃO DE LIVROS (ADMIN)
+  function abrirModalEdicaoLivro(livro: Livro) {
+    setLivroEditando(livro);
+    setEditTitulo(livro.titulo);
+    setEditAutor(livro.autor);
+    setEditEditora(livro.editora || '');
+    setEditCategoria(livro.categoria || '');
+    setEditQtdTotal(livro.exemplares_total);
+    setEditArquivoCapa(null);
+  }
+
+  async function salvarEdicaoLivro(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !livroEditando) return;
+
+    const emprestadosNoMomento =
+      livroEditando.exemplares_total - livroEditando.exemplares_disponiveis;
+
+    if (editQtdTotal < emprestadosNoMomento) {
+      alert(
+        `Não é possível reduzir para ${editQtdTotal} exemplar(es), pois há ${emprestadosNoMomento} exemplar(es) emprestado(s) no momento.`
+      );
+      return;
+    }
+
+    setSalvandoEdicao(true);
+    let capaUrlAtualizada = livroEditando.capa_url;
+
+    if (editArquivoCapa) {
+      const extensao = editArquivoCapa.name.split('.').pop();
+      const nomeArquivo = `${Date.now()}-${Math.random().toString(36).substring(2)}.${extensao}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('capas')
+        .upload(nomeArquivo, editArquivoCapa);
+
+      if (uploadError) {
+        alert('Erro ao enviar nova capa: ' + uploadError.message);
+        setSalvandoEdicao(false);
+        return;
+      }
+
+      const { data: urlData } = supabase.storage.from('capas').getPublicUrl(nomeArquivo);
+      capaUrlAtualizada = urlData.publicUrl;
+    }
+
+    const novosDisponiveis = editQtdTotal - emprestadosNoMomento;
+
+    const { error } = await supabase
+      .from('livros')
+      .update({
+        titulo: editTitulo.trim(),
+        autor: editAutor.trim(),
+        editora: editEditora.trim(),
+        categoria: editCategoria.trim(),
+        capa_url: capaUrlAtualizada,
+        exemplares_total: editQtdTotal,
+        exemplares_disponiveis: novosDisponiveis,
+      })
+      .eq('id', livroEditando.id);
+
+    setSalvandoEdicao(false);
+
+    if (error) {
+      alert('Erro ao atualizar livro: ' + error.message);
+    } else {
+      alert('Livro atualizado com sucesso!');
+      setLivroEditando(null);
+      setEditArquivoCapa(null);
+      carregarDados(session.user.id);
+    }
+  }
+
+  async function excluirLivro(livro: Livro) {
+    if (!session) return;
+
+    const emprestadosNoMomento = livro.exemplares_total - livro.exemplares_disponiveis;
+    if (emprestadosNoMomento > 0) {
+      alert(
+        `Não é possível excluir "${livro.titulo}" porque existem ${emprestadosNoMomento} exemplar(es) emprestado(s) no momento. Registre a devolução antes de excluir.`
+      );
+      return;
+    }
+
+    const confirmou = confirm(
+      `Tem certeza que deseja excluir permanentemente o livro "${livro.titulo}" do acervo?`
+    );
+    if (!confirmou) return;
+
+    const { error } = await supabase.from('livros').delete().eq('id', livro.id);
+
+    if (error) {
+      alert('Erro ao excluir livro: ' + error.message);
+    } else {
+      alert('Livro removido do catálogo.');
       carregarDados(session.user.id);
     }
   }
@@ -603,7 +713,30 @@ export default function BibliotecaApp() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <h2 className="font-bold text-slate-900 leading-snug">{livro.titulo}</h2>
+                        <div className="flex items-start justify-between gap-2">
+                          <h2 className="font-bold text-slate-900 leading-snug">{livro.titulo}</h2>
+
+                          {/* Controles Admin: Editar e Excluir Livro */}
+                          {perfil?.is_admin && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => abrirModalEdicaoLivro(livro)}
+                                title="Editar livro"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-emerald-800 transition"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => excluirLivro(livro)}
+                                title="Excluir livro"
+                                className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
                         <p className="text-sm text-slate-700 mt-0.5">{livro.autor}</p>
                         <p className="text-xs text-slate-500">
                           Editora: {livro.editora || 'Não informada'} • {livro.categoria}
@@ -1033,6 +1166,134 @@ export default function BibliotecaApp() {
               >
                 {enviandoLivro ? 'Salvando...' : 'Salvar Livro no Acervo'}
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR LIVRO (SOMENTE ADMIN) */}
+      {livroEditando && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900">Editar Livro</h3>
+                <p className="text-xs text-slate-500">Atualize os dados ou exemplares da obra</p>
+              </div>
+              <button onClick={() => setLivroEditando(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <form onSubmit={salvarEdicaoLivro} className="space-y-3">
+              <div>
+                <label className="text-xs font-medium text-slate-700">Título *</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitulo}
+                  onChange={(e) => setEditTitulo(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Autor *</label>
+                <input
+                  type="text"
+                  required
+                  value={editAutor}
+                  onChange={(e) => setEditAutor(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Editora *</label>
+                <input
+                  type="text"
+                  required
+                  value={editEditora}
+                  onChange={(e) => setEditEditora(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Categoria</label>
+                <input
+                  type="text"
+                  value={editCategoria}
+                  onChange={(e) => setEditCategoria(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">
+                  Quantidade total de exemplares *
+                </label>
+                <input
+                  type="number"
+                  min={Math.max(
+                    1,
+                    livroEditando.exemplares_total - livroEditando.exemplares_disponiveis
+                  )}
+                  required
+                  value={editQtdTotal}
+                  onChange={(e) => setEditQtdTotal(Number(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Emprestados no momento:{' '}
+                  <strong>
+                    {livroEditando.exemplares_total - livroEditando.exemplares_disponiveis}
+                  </strong>{' '}
+                  • Novos disponíveis após salvar:{' '}
+                  <strong>
+                    {Math.max(
+                      0,
+                      editQtdTotal -
+                        (livroEditando.exemplares_total - livroEditando.exemplares_disponiveis)
+                    )}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">
+                  Trocar foto da capa (opcional)
+                </label>
+                <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 border border-dashed border-slate-300 rounded-lg text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
+                  <ImagePlus className="w-4 h-4 text-emerald-700" />
+                  {editArquivoCapa
+                    ? editArquivoCapa.name
+                    : 'Selecionar nova imagem (mantém a atual se vazio)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setEditArquivoCapa(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setLivroEditando(null)}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoEdicao}
+                  className="flex-1 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold"
+                >
+                  {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
