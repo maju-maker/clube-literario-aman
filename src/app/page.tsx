@@ -47,6 +47,7 @@ interface Emprestimo {
   data_emprestimo: string;
   data_prevista: string;
   observacoes_estado: string | null;
+  observacoes_devolucao?: string | null;
   status: 'ativo' | 'devolvido';
   renovacoes_realizadas?: number;
   limite_renovacoes?: number;
@@ -81,10 +82,15 @@ export default function BibliotecaApp() {
   const [busca, setBusca] = useState('');
   const [renovandoId, setRenovandoId] = useState<string | null>(null);
 
-  // Modal de Confirmação de Empréstimo + Vistoria de Defeitos
+  // Modal de Confirmação de Empréstimo + Vistoria de Retirada
   const [livroEmprestimo, setLivroEmprestimo] = useState<Livro | null>(null);
   const [defeitosObservados, setDefeitosObservados] = useState('');
   const [salvandoEmprestimo, setSalvandoEmprestimo] = useState(false);
+
+  // Modal de Confirmação de Devolução + Vistoria de Devolução
+  const [emprestimoDevolvendo, setEmprestimoDevolvendo] = useState<Emprestimo | null>(null);
+  const [obsDevolucao, setObsDevolucao] = useState('');
+  const [salvandoDevolucao, setSalvandoDevolucao] = useState(false);
 
   // Modal de Comentários
   const [livroSelecionado, setLivroSelecionado] = useState<Livro | null>(null);
@@ -230,20 +236,33 @@ export default function BibliotecaApp() {
     }
   }
 
-  async function registrarDevolucao(emprestimoId: string) {
-    if (!session) return;
+  function abrirModalDevolucao(emp: Emprestimo) {
+    setEmprestimoDevolvendo(emp);
+    setObsDevolucao('');
+  }
+
+  async function confirmarDevolucao(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !emprestimoDevolvendo) return;
+
+    setSalvandoDevolucao(true);
     const { error } = await supabase
       .from('emprestimos')
       .update({
         status: 'devolvido',
         data_devolucao: new Date().toISOString(),
+        observacoes_devolucao: obsDevolucao.trim() || 'Devolvido sem novas avarias.',
       })
-      .eq('id', emprestimoId);
+      .eq('id', emprestimoDevolvendo.id);
+
+    setSalvandoDevolucao(false);
 
     if (error) {
       alert('Erro ao devolver: ' + error.message);
     } else {
-      alert('Devolução confirmada! O exemplar já está disponível no catálogo.');
+      alert('Devolução e vistoria confirmadas! O exemplar já está disponível no catálogo.');
+      setEmprestimoDevolvendo(null);
+      setObsDevolucao('');
       carregarDados(session.user.id);
     }
   }
@@ -861,7 +880,7 @@ export default function BibliotecaApp() {
                       </button>
 
                       <button
-                        onClick={() => registrarDevolucao(emp.id)}
+                        onClick={() => abrirModalDevolucao(emp)}
                         className="w-full py-2 px-3 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
                       >
                         <CheckCircle2 className="w-4 h-4" /> Registrar Devolução
@@ -981,6 +1000,65 @@ export default function BibliotecaApp() {
                   className="flex-1 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold"
                 >
                   {salvandoEmprestimo ? 'Registrando...' : 'Confirmar Retirada'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMAÇÃO DE DEVOLUÇÃO + VISTORIA DE RETORNO */}
+      {emprestimoDevolvendo && (
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-slate-900">Vistoria e Devolução</h3>
+                <p className="text-xs text-slate-500">{emprestimoDevolvendo.livros?.titulo}</p>
+              </div>
+              <button onClick={() => setEmprestimoDevolvendo(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            {emprestimoDevolvendo.observacoes_estado && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700">
+                <p className="font-semibold text-slate-800 mb-0.5">
+                  Registro da vistoria na retirada:
+                </p>
+                <p>{emprestimoDevolvendo.observacoes_estado}</p>
+              </div>
+            )}
+
+            <form onSubmit={confirmarDevolucao} className="space-y-3">
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Observações de estado ou novas avarias na devolução (opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={obsDevolucao}
+                  onChange={(e) => setObsDevolucao(e.target.value)}
+                  placeholder="Deixe em branco se o livro está sendo devolvido nas mesmas condições da retirada, ou descreva qualquer nova avaria..."
+                  className="w-full p-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEmprestimoDevolvendo(null)}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoDevolucao}
+                  className="flex-1 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold"
+                >
+                  {salvandoDevolucao ? 'Confirmando...' : 'Concluir Devolução'}
                 </button>
               </div>
             </form>
