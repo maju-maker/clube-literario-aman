@@ -16,6 +16,9 @@ import {
   AlertTriangle,
   ImagePlus,
   RefreshCw,
+  Users,
+  Shield,
+  Trash2,
 } from 'lucide-react';
 
 interface Perfil {
@@ -97,6 +100,17 @@ export default function BibliotecaApp() {
   const [qtd, setQtd] = useState(1);
   const [arquivoCapa, setArquivoCapa] = useState<File | null>(null);
   const [enviandoLivro, setEnviandoLivro] = useState(false);
+
+  // Modal Gestão de Membros (Admin)
+  const [modalMembros, setModalMembros] = useState(false);
+  const [membros, setMembros] = useState<Perfil[]>([]);
+  const [carregandoMembros, setCarregandoMembros] = useState(false);
+  const [novoEmailCadete, setNovoEmailCadete] = useState('');
+  const [novaSenhaCadete, setNovaSenhaCadete] = useState('');
+  const [novoNomeGuerra, setNovoNomeGuerra] = useState('');
+  const [novaTurmaSubunidade, setNovaTurmaSubunidade] = useState('');
+  const [novoIsAdmin, setNovoIsAdmin] = useState(false);
+  const [salvandoCadete, setSalvandoCadete] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -304,6 +318,105 @@ export default function BibliotecaApp() {
     }
   }
 
+  // FUNÇÕES DE GESTÃO DE MEMBROS (ADMIN)
+  async function abrirModalMembros() {
+    setModalMembros(true);
+    await carregarMembros();
+  }
+
+  async function carregarMembros() {
+    if (!session?.access_token) return;
+    setCarregandoMembros(true);
+    const res = await fetch('/api/admin/membros', {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    const data = await res.json();
+    setCarregandoMembros(false);
+
+    if (!res.ok) {
+      alert(data.error || 'Erro ao carregar membros.');
+    } else {
+      setMembros(data.membros || []);
+    }
+  }
+
+  async function cadastrarCadete(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session?.access_token) return;
+    setSalvandoCadete(true);
+
+    const res = await fetch('/api/admin/membros', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        email: novoEmailCadete,
+        password: novaSenhaCadete,
+        nome_guerra: novoNomeGuerra,
+        turma_subunidade: novaTurmaSubunidade,
+        is_admin: novoIsAdmin,
+      }),
+    });
+
+    const data = await res.json();
+    setSalvandoCadete(false);
+
+    if (!res.ok) {
+      alert('Erro ao cadastrar cadete: ' + (data.error || 'Falha desconhecida'));
+    } else {
+      alert(`Cadete ${novoNomeGuerra} cadastrado com sucesso!`);
+      setNovoEmailCadete('');
+      setNovaSenhaCadete('');
+      setNovoNomeGuerra('');
+      setNovaTurmaSubunidade('');
+      setNovoIsAdmin(false);
+      carregarMembros();
+    }
+  }
+
+  async function alternarAdminMembro(membro: Perfil) {
+    if (!session?.access_token) return;
+    if (membro.id === session.user.id) {
+      alert('Você não pode remover sua própria permissão de administradora.');
+      return;
+    }
+
+    const res = await fetch('/api/admin/membros', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ id: membro.id, is_admin: !membro.is_admin }),
+    });
+
+    if (res.ok) {
+      carregarMembros();
+    } else {
+      const data = await res.json();
+      alert(data.error || 'Erro ao alterar permissão.');
+    }
+  }
+
+  async function excluirMembro(membro: Perfil) {
+    if (!session?.access_token) return;
+    if (!confirm(`Deseja realmente remover o acesso de ${membro.nome_guerra}?`)) return;
+
+    const res = await fetch(`/api/admin/membros?id=${membro.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+
+    if (res.ok) {
+      carregarMembros();
+    } else {
+      const data = await res.json();
+      alert(data.error || 'Erro ao excluir membro.');
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-slate-600">
@@ -385,7 +498,7 @@ export default function BibliotecaApp() {
     <div className="min-h-screen pb-16">
       {/* Cabeçalho */}
       <header className="bg-emerald-900 text-white px-4 py-4 shadow">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div>
             <h1 className="font-bold text-lg flex items-center gap-2">
               <BookOpen className="w-5 h-5" /> Clube Literário AMAN
@@ -396,12 +509,21 @@ export default function BibliotecaApp() {
           </div>
           <div className="flex items-center gap-2">
             {perfil?.is_admin && (
-              <button
-                onClick={() => setModalNovoLivro(true)}
-                className="flex items-center gap-1 bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 rounded-lg text-xs font-medium"
-              >
-                <Plus className="w-4 h-4" /> Livro
-              </button>
+              <>
+                <button
+                  onClick={abrirModalMembros}
+                  className="flex items-center gap-1 bg-emerald-800 hover:bg-emerald-700 border border-emerald-600 px-2.5 py-1.5 rounded-lg text-xs font-medium"
+                  title="Gerenciar Cadetes Membros"
+                >
+                  <Users className="w-4 h-4" /> Membros
+                </button>
+                <button
+                  onClick={() => setModalNovoLivro(true)}
+                  className="flex items-center gap-1 bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1.5 rounded-lg text-xs font-medium"
+                >
+                  <Plus className="w-4 h-4" /> Livro
+                </button>
+              </>
             )}
             <button
               onClick={handleLogout}
@@ -912,6 +1034,167 @@ export default function BibliotecaApp() {
                 {enviandoLivro ? 'Salvando...' : 'Salvar Livro no Acervo'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL GESTÃO DE MEMBROS (SOMENTE ADMIN) */}
+      {modalMembros && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-emerald-800" /> Membros do Clube Literário
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Cadastre cadetes e gerencie permissões de administração
+                </p>
+              </div>
+              <button onClick={() => setModalMembros(false)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-4 pr-1">
+              {/* Formulário Novo Cadete */}
+              <form
+                onSubmit={cadastrarCadete}
+                className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3"
+              >
+                <p className="text-xs font-bold text-slate-800">Cadastrar Novo Cadete</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">Nome de Guerra *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex.: Cad Silva"
+                      value={novoNomeGuerra}
+                      onChange={(e) => setNovoNomeGuerra(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">
+                      Ano / Curso ou SU *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex.: 3º Ano / Inf"
+                      value={novaTurmaSubunidade}
+                      onChange={(e) => setNovaTurmaSubunidade(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">E-mail de acesso *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="cadete@exemplo.com"
+                      value={novoEmailCadete}
+                      onChange={(e) => setNovoEmailCadete(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">Senha inicial *</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={6}
+                      placeholder="Mínimo 6 caracteres"
+                      value={novaSenhaCadete}
+                      onChange={(e) => setNovaSenhaCadete(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={novoIsAdmin}
+                    onChange={(e) => setNovoIsAdmin(e.target.checked)}
+                    className="rounded text-emerald-800 focus:ring-emerald-700"
+                  />
+                  Conceder acesso de Administrador (pode cadastrar livros e membros)
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={salvandoCadete}
+                  className="w-full py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold"
+                >
+                  {salvandoCadete ? 'Cadastrando...' : 'Criar Conta do Cadete'}
+                </button>
+              </form>
+
+              {/* Lista de Membros Cadastrados */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-slate-700">
+                  Membros Cadastrados ({membros.length})
+                </p>
+
+                {carregandoMembros ? (
+                  <p className="text-xs text-slate-500 text-center py-4">Carregando lista...</p>
+                ) : (
+                  membros.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-semibold text-slate-900 truncate">
+                            {m.nome_guerra}
+                          </span>
+                          {m.is_admin && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                              Admin
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 truncate">{m.turma_subunidade}</p>
+                      </div>
+
+                      {m.id !== session.user.id && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => alternarAdminMembro(m)}
+                            title={
+                              m.is_admin
+                                ? 'Remover permissão de Admin'
+                                : 'Tornar Administrador'
+                            }
+                            className={`p-1.5 rounded-lg border text-xs ${
+                              m.is_admin
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Shield className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => excluirMembro(m)}
+                            title="Remover membro"
+                            className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
