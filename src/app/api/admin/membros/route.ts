@@ -1,196 +1,176 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+function getSupabaseAdmin() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-async function validarAdmin(request: Request) {
-  const authHeader = request.headers.get('Authorization');
-  if (!authHeader) return null;
+  if (!url || !serviceKey) {
+    throw new Error(
+      'Variável SUPABASE_SERVICE_ROLE_KEY não configurada no Vercel.'
+    );
+  }
 
-  const token = authHeader.replace('Bearer ', '');
-  const supabaseUser = createClient(supabaseUrl, supabaseAnonKey);
+  return createClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+async function verificarAdmin(req: Request) {
+  const authHeader = req.headers.get('authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return { erro: 'Token de autenticação ausente.', status: 401 };
+  }
+
+  const token = authHeader.replace('Bearer ', '').trim();
+  const supabaseAdmin = getSupabaseAdmin();
+
   const {
     data: { user },
-    error,
-  } = await supabaseUser.auth.getUser(token);
+    error: userError,
+  } = await supabaseAdmin.auth.getUser(token);
 
-  if (error || !user) return null;
+  if (userError || !user) {
+    return { erro: 'Sessão inválida ou expirada. Faça login novamente.', status: 401 };
+  }
 
-  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
-  const { data: perfil } = await supabaseAdmin
+  const { data: perfil, error: perfilError } = await supabaseAdmin
     .from('perfis')
     .select('is_admin')
     .eq('id', user.id)
     .single();
 
-  if (!perfil?.is_admin) return null;
-  return { user, supabaseAdmin };
+  if (perfilError || !perfil?.is_admin) {
+    return { erro: 'Acesso negado: usuário sem permissão de administrador.', status: 403 };
+  }
+
+  return { supabaseAdmin, user };
 }
 
-// LISTAR MEMBROS + SOLICITAÇÕES PENDENTES
-export async function GET(request: Request) {
+export async function GET(req: Request) {
   try {
-    if (!supabaseServiceKey) {
-      return NextResponse.json(
-        { error: 'Variável SUPABASE_SERVICE_ROLE_KEY não configurada na Vercel.' },
-        { status: 500 }
-      );
+    const auth = await verificarAdmin(req);
+    if ('erro' in auth) {
+      return NextResponse.json({ error: auth.erro }, { status: auth.status });
     }
 
-    const adminCtx = await validarAdmin(request);
-    if (!adminCtx) {
-      return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
-    }
-
-    const [perfisRes, solRes] = await Promise.all([
-      adminCtx.supabaseAdmin
-        .from('perfis')
-        .select('*')
-        .order('nome_guerra', { ascending: true }),
-      adminCtx.supabaseAdmin
+    const [membrosRes, solRes] = await Promise.all([
+      auth.supabaseAdmin.from('perfis').select('*').order('nome_guerra'),
+      auth.supabaseAdmin
         .from('solicitacoes_acesso')
         .select('*')
         .eq('status', 'pendente')
-        .order('criado_em', { ascending: true }),
+        .order('criado_em', { ascending: false }),
     ]);
 
-    if (perfisRes.error) {
-      return NextResponse.json({ error: perfisRes.error.message }, { status: 400 });
-    }
-
     return NextResponse.json({
-      membros: perfisRes.data || [],
+      membros: membrosRes.data || [],
       solicitacoes: solRes.data || [],
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || 'Erro interno no servidor.' },
+      { status: 500 }
+    );
   }
 }
 
-// CADASTRAR CADETE MANUALMENTE OU APROVAR SOLICITAÇÃO (INSCRIÇÃO / RENOVAÇÃO)
-export async function POST(request: Request) {
+export async function POST(req: Request) {
   try {
-    if (!supabaseServiceKey) {
-      return NextResponse.json(
-        { error: 'Variável SUPABASE_SERVICE_ROLE_KEY não configurada na Vercel.' },
-        { status: 500 }
-      );
+    const auth = await verificarAdmin(req);
+    if ('erro' in auth) {
+      return NextResponse.json({ error: auth.erro }, { status: auth.status });
     }
 
-    const adminCtx = await validarAdmin(request);
-    if (!adminCtx) {
-      return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
-    }
+    const body = await req.json();
+    const { supabaseAdmin } = auth;
 
-    const body = await request.json();
-
-    // FLUXO 1: APROVAR OU RECUSAR SOLICITAÇÃO DA TELA INICIAL
+    // Caso 1: Aprovar ou recusar solicitação de cadastro
     if (body.acao === 'processar_solicitacao') {
       const { solicitacao_id, decisao } = body;
 
-      const { data: sol, error: solErr } = await adminCtx.supabaseAdmin
+      if (decisao === 'recusar') {
+        await supabaseAdmin
+          .from('solicitacoes_acesso')
+          .update({ status: 'recusado' })
+          .eq('id', solicitacao_id);
+
+        return NextResponse.json({ ok: true });
+      }
+
+      const { data: sol, error: solError } = await supabaseAdmin
         .from('solicitacoes_acesso')
         .select('*')
         .eq('id', solicitacao_id)
         .single();
 
-      if (solErr || !sol) {
-        return NextResponse.json({ error: 'Solicitação não encontrada.' }, { status: 404 });
-      }
-
-      if (decisao === 'recusar') {
-        await adminCtx.supabaseAdmin
-          .from('solicitacoes_acesso')
-          .update({ status: 'recusado', senha_escolhida: null })
-          .eq('id', solicitacao_id);
-        return NextResponse.json({ success: true });
-      }
-
-      // Se for NOVO MEMBRO: cria usuário no Auth + perfil
-      if (sol.tipo === 'novo') {
-        const { data: authData, error: authError } =
-          await adminCtx.supabaseAdmin.auth.admin.createUser({
-            email: sol.email.trim(),
-            password: sol.senha_escolhida || 'Aman@2026',
-            email_confirm: true,
-          });
-
-        if (authError || !authData.user) {
-          return NextResponse.json(
-            { error: authError?.message || 'Erro ao criar conta do novo membro.' },
-            { status: 400 }
-          );
-        }
-
-        await adminCtx.supabaseAdmin.from('perfis').upsert({
-          id: authData.user.id,
-          nome_guerra: sol.nome_guerra.trim(),
-          turma_subunidade: sol.turma_subunidade.trim(),
-          is_admin: false,
-        });
-      } else if (sol.tipo === 'renovacao') {
-        // Se for RENOVAÇÃO: localiza o usuário pelo e-mail e atualiza turma/nome de guerra
-        const { data: usersList } = await adminCtx.supabaseAdmin.auth.admin.listUsers();
-        const usuarioExistente = usersList?.users?.find(
-          (u) => u.email?.toLowerCase() === sol.email.trim().toLowerCase()
+      if (solError || !sol) {
+        return NextResponse.json(
+          { error: 'Solicitação não encontrada.' },
+          { status: 404 }
         );
-
-        if (!usuarioExistente) {
-          return NextResponse.json(
-            {
-              error:
-                'E-mail não encontrado nos cadastros antigos. Aprove como Novo Membro ou verifique o e-mail.',
-            },
-            { status: 400 }
-          );
-        }
-
-        await adminCtx.supabaseAdmin.from('perfis').upsert({
-          id: usuarioExistente.id,
-          nome_guerra: sol.nome_guerra.trim(),
-          turma_subunidade: sol.turma_subunidade.trim(),
-        });
       }
 
-      // Marca solicitação como aprovada e limpa a senha temporária do banco
-      await adminCtx.supabaseAdmin
+      // Cria a conta no Supabase Auth
+      const { data: novoUser, error: createError } =
+        await supabaseAdmin.auth.admin.createUser({
+          email: sol.email,
+          password: sol.senha_escolhida,
+          email_confirm: true,
+        });
+
+      if (createError || !novoUser.user) {
+        return NextResponse.json(
+          { error: createError?.message || 'Erro ao criar conta de acesso.' },
+          { status: 400 }
+        );
+      }
+
+      // Cria ou atualiza o perfil do cadete
+      const { error: perfilError } = await supabaseAdmin.from('perfis').upsert({
+        id: novoUser.user.id,
+        nome_guerra: sol.nome_guerra,
+        turma_subunidade: sol.turma_subunidade,
+        is_admin: false,
+      });
+
+      if (perfilError) {
+        return NextResponse.json(
+          { error: 'Usuário criado, mas erro ao salvar perfil: ' + perfilError.message },
+          { status: 400 }
+        );
+      }
+
+      // Marca a solicitação como aprovada
+      await supabaseAdmin
         .from('solicitacoes_acesso')
-        .update({ status: 'aprovado', senha_escolhida: null })
+        .update({ status: 'aprovado' })
         .eq('id', solicitacao_id);
 
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ ok: true });
     }
 
-    // FLUXO 2: CADASTRO MANUAL DIRETO PELO ADMIN
+    // Caso 2: Cadastro manual feito pela administradora
     const { email, password, nome_guerra, turma_subunidade, is_admin } = body;
 
-    if (!email || !password || !nome_guerra || !turma_subunidade) {
-      return NextResponse.json(
-        { error: 'Preencha e-mail, senha, nome de guerra e turma/subunidade.' },
-        { status: 400 }
-      );
-    }
-
-    const { data: authData, error: authError } =
-      await adminCtx.supabaseAdmin.auth.admin.createUser({
-        email: email.trim(),
+    const { data: novoUser, error: createError } =
+      await supabaseAdmin.auth.admin.createUser({
+        email,
         password,
         email_confirm: true,
       });
 
-    if (authError || !authData.user) {
+    if (createError || !novoUser.user) {
       return NextResponse.json(
-        { error: authError?.message || 'Erro ao criar login do cadete.' },
+        { error: createError?.message || 'Erro ao criar usuário.' },
         { status: 400 }
       );
     }
 
-    const { error: perfilError } = await adminCtx.supabaseAdmin.from('perfis').upsert({
-      id: authData.user.id,
-      nome_guerra: nome_guerra.trim(),
-      turma_subunidade: turma_subunidade.trim(),
+    const { error: perfilError } = await supabaseAdmin.from('perfis').upsert({
+      id: novoUser.user.id,
+      nome_guerra,
+      turma_subunidade,
       is_admin: Boolean(is_admin),
     });
 
@@ -198,66 +178,67 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: perfilError.message }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ ok: true });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || 'Erro interno no servidor.' },
+      { status: 500 }
+    );
   }
 }
 
-// ALTERAR PERMISSÃO ADMIN OU EXCLUIR MEMBRO
-export async function PATCH(request: Request) {
+export async function PATCH(req: Request) {
   try {
-    const adminCtx = await validarAdmin(request);
-    if (!adminCtx) {
-      return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
+    const auth = await verificarAdmin(req);
+    if ('erro' in auth) {
+      return NextResponse.json({ error: auth.erro }, { status: auth.status });
     }
 
-    const { id, is_admin } = await request.json();
-    const { error } = await adminCtx.supabaseAdmin
+    const { id, is_admin } = await req.json();
+    const { error } = await auth.supabaseAdmin
       .from('perfis')
-      .update({ is_admin: Boolean(is_admin) })
+      .update({ is_admin })
       .eq('id', id);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ ok: true });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || 'Erro interno no servidor.' },
+      { status: 500 }
+    );
   }
 }
 
-export async function DELETE(request: Request) {
+export async function DELETE(req: Request) {
   try {
-    const adminCtx = await validarAdmin(request);
-    if (!adminCtx) {
-      return NextResponse.json({ error: 'Acesso negado.' }, { status: 403 });
+    const auth = await verificarAdmin(req);
+    if ('erro' in auth) {
+      return NextResponse.json({ error: auth.erro }, { status: auth.status });
     }
 
-    const { searchParams } = new URL(request.url);
+    const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
     if (!id) {
       return NextResponse.json({ error: 'ID não informado.' }, { status: 400 });
     }
 
-    if (id === adminCtx.user.id) {
-      return NextResponse.json(
-        { error: 'Você não pode excluir a sua própria conta de administradora.' },
-        { status: 400 }
-      );
-    }
-
-    await adminCtx.supabaseAdmin.from('perfis').delete().eq('id', id);
-    const { error } = await adminCtx.supabaseAdmin.auth.admin.deleteUser(id);
+    await auth.supabaseAdmin.from('perfis').delete().eq('id', id);
+    const { error } = await auth.supabaseAdmin.auth.admin.deleteUser(id);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ ok: true });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || 'Erro interno no servidor.' },
+      { status: 500 }
+    );
   }
 }
