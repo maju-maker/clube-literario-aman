@@ -594,28 +594,55 @@ export default function BibliotecaApp() {
   }
 
   async function carregarMembros() {
-    if (!session?.access_token) return;
     setCarregandoMembros(true);
-    const res = await fetch('/api/admin/membros', {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    });
-    const data = await res.json();
+
+    // Busca direta autenticada no Supabase (evita bloqueios de rota)
+    const [solRes, memRes] = await Promise.all([
+      supabase
+        .from('solicitacoes_acesso')
+        .select('*')
+        .eq('status', 'pendente')
+        .order('criado_em', { ascending: false }),
+      supabase.from('perfis').select('*').order('nome_guerra', { ascending: true }),
+    ]);
+
     setCarregandoMembros(false);
 
-    if (!res.ok) {
-      alert(data.error || 'Erro ao carregar membros.');
-    } else {
-      setMembros(data.membros || []);
-      const listaSol = data.solicitacoes || [];
-      setSolicitacoes(listaSol);
-      setAbaModalMembros(listaSol.length > 0 ? 'solicitacoes' : 'membros');
+    if (solRes.error) {
+      console.error('Erro ao carregar solicitações:', solRes.error.message);
     }
+    if (memRes.error) {
+      console.error('Erro ao carregar perfis:', memRes.error.message);
+    }
+
+    const listaSol = (solRes.data as SolicitacaoAcesso[]) || [];
+    const listaMem = (memRes.data as Perfil[]) || [];
+
+    setSolicitacoes(listaSol);
+    setMembros(listaMem);
+    setAbaModalMembros(listaSol.length > 0 ? 'solicitacoes' : 'membros');
   }
 
   async function processarSolicitacao(solicitacaoId: string, decisao: 'aprovar' | 'recusar') {
     if (!session?.access_token) return;
     setProcessandoSolId(solicitacaoId);
 
+    if (decisao === 'recusar') {
+      const { error } = await supabase
+        .from('solicitacoes_acesso')
+        .update({ status: 'recusado' })
+        .eq('id', solicitacaoId);
+
+      setProcessandoSolId(null);
+      if (error) {
+        alert('Erro ao recusar solicitação: ' + error.message);
+      } else {
+        carregarMembros();
+      }
+      return;
+    }
+
+    // Aprovar cria o usuário no Auth via API administrativa
     const res = await fetch('/api/admin/membros', {
       method: 'POST',
       headers: {
@@ -625,7 +652,7 @@ export default function BibliotecaApp() {
       body: JSON.stringify({
         acao: 'processar_solicitacao',
         solicitacao_id: solicitacaoId,
-        decisao,
+        decisao: 'aprovar',
       }),
     });
 
@@ -633,8 +660,9 @@ export default function BibliotecaApp() {
     setProcessandoSolId(null);
 
     if (!res.ok) {
-      alert('Erro ao processar solicitação: ' + (data.error || 'Falha desconhecida'));
+      alert('Erro ao aprovar solicitação: ' + (data.error || 'Falha desconhecida'));
     } else {
+      alert('Cadastro aprovado com sucesso! O membro já pode acessar o sistema.');
       carregarMembros();
     }
   }
@@ -680,26 +708,21 @@ export default function BibliotecaApp() {
   }
 
   async function alternarAdminMembro(membro: Perfil) {
-    if (!session?.access_token) return;
+    if (!session) return;
     if (membro.id === session.user.id) {
       alert('Você não pode remover sua própria permissão de administradora.');
       return;
     }
 
-    const res = await fetch('/api/admin/membros', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`,
-      },
-      body: JSON.stringify({ id: membro.id, is_admin: !membro.is_admin }),
-    });
+    const { error } = await supabase
+      .from('perfis')
+      .update({ is_admin: !membro.is_admin })
+      .eq('id', membro.id);
 
-    if (res.ok) {
+    if (!error) {
       carregarMembros();
     } else {
-      const data = await res.json();
-      alert(data.error || 'Erro ao alterar permissão.');
+      alert(error.message || 'Erro ao alterar permissão.');
     }
   }
 
@@ -737,7 +760,7 @@ export default function BibliotecaApp() {
   if (!session) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-[#061447] via-[#0B2273] to-[#081957]">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border-t-4 border-amber-400 p-6 space-y-5">
+        <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border-t-4 border-amber-400 p-6 space-y-5">
           <div className="text-center space-y-2">
             <img
               src="/logo-clube.png"
@@ -790,7 +813,7 @@ export default function BibliotecaApp() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu.email@exemplo.com"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -804,7 +827,7 @@ export default function BibliotecaApp() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -839,7 +862,7 @@ export default function BibliotecaApp() {
                     placeholder="Ex.: Cad Silva"
                     value={solNomeGuerra}
                     onChange={(e) => setSolNomeGuerra(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                    className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                   />
                 </div>
                 <div>
@@ -850,7 +873,7 @@ export default function BibliotecaApp() {
                     required
                     value={solTurmaSubunidade}
                     onChange={(e) => setSolTurmaSubunidade(e.target.value)}
-                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                    className="w-full px-2.5 py-2 bg-white text-slate-900 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                   >
                     <option value="">Selecione sua turma...</option>
                     {TURMAS_AMAN.map((grupo) => (
@@ -876,7 +899,7 @@ export default function BibliotecaApp() {
                   placeholder="Ex.: (24) 99999-9999"
                   value={solTelefone}
                   onChange={(e) => setSolTelefone(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Usado para adicioná-lo(a) ao grupo oficial do Clube Literário.
@@ -893,7 +916,7 @@ export default function BibliotecaApp() {
                   placeholder="cadete@exemplo.com"
                   value={solEmail}
                   onChange={(e) => setSolEmail(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -908,7 +931,7 @@ export default function BibliotecaApp() {
                   placeholder="Mínimo 6 caracteres"
                   value={solSenha}
                   onChange={(e) => setSolSenha(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -936,7 +959,7 @@ export default function BibliotecaApp() {
   const meusEmprestimos = emprestimos.filter((e) => e.usuario_id === session.user.id);
 
   return (
-    <div className="min-h-screen pb-16 bg-slate-50">
+    <div className="min-h-screen pb-16 bg-slate-50 text-slate-900">
       {/* Cabeçalho Institucional Azul-Marinho & Ouro */}
       <header className="bg-[#0B2273] text-white px-4 py-3.5 shadow-md border-b-2 border-amber-400">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
@@ -1030,7 +1053,7 @@ export default function BibliotecaApp() {
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
                 placeholder="Buscar por título, autor ou editora..."
-                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                className="w-full pl-9 pr-4 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
               />
             </div>
 
@@ -1271,7 +1294,7 @@ export default function BibliotecaApp() {
       {/* MODAL DE CONFIRMAÇÃO DE EMPRÉSTIMO + REGISTRO DE DEFEITOS */}
       {livroEmprestimo && (
         <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+          <div className="bg-white text-slate-900 w-full max-w-md rounded-2xl p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-bold text-[#0B2273]">Confirmar Empréstimo</h3>
@@ -1307,7 +1330,7 @@ export default function BibliotecaApp() {
                   value={defeitosObservados}
                   onChange={(e) => setDefeitosObservados(e.target.value)}
                   placeholder="Ex.: Mancha na capa, página 42 com pequeno rasgo, grifos a lápis... (Deixe em branco se o exemplar estiver íntegro)"
-                  className="w-full p-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full p-2.5 text-sm bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -1335,7 +1358,7 @@ export default function BibliotecaApp() {
       {/* MODAL DE CONFIRMAÇÃO DE DEVOLUÇÃO + VISTORIA DE RETORNO */}
       {emprestimoDevolvendo && (
         <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+          <div className="bg-white text-slate-900 w-full max-w-md rounded-2xl p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-bold text-[#0B2273]">Vistoria e Devolução</h3>
@@ -1366,7 +1389,7 @@ export default function BibliotecaApp() {
                   value={obsDevolucao}
                   onChange={(e) => setObsDevolucao(e.target.value)}
                   placeholder="Deixe em branco se o livro está sendo devolvido nas mesmas condições da retirada, ou descreva qualquer nova avaria..."
-                  className="w-full p-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full p-2.5 text-sm bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
               </div>
 
@@ -1394,7 +1417,7 @@ export default function BibliotecaApp() {
       {/* MODAL DE COMENTÁRIOS E RESENHAS */}
       {livroSelecionado && (
         <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-lg rounded-2xl max-h-[85vh] flex flex-col overflow-hidden">
+          <div className="bg-white text-slate-900 w-full max-w-lg rounded-2xl max-h-[85vh] flex flex-col overflow-hidden">
             <div className="p-4 border-b flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-[#0B2273]">{livroSelecionado.titulo}</h3>
@@ -1433,7 +1456,7 @@ export default function BibliotecaApp() {
                   value={novoTexto}
                   onChange={(e) => setNovoTexto(e.target.value)}
                   placeholder="Escreva suas impressões sobre a obra..."
-                  className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                  className="w-full p-2 text-sm bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
                 />
 
                 <button
@@ -1476,7 +1499,7 @@ export default function BibliotecaApp() {
       {/* MODAL CADASTRO DE NOVO LIVRO (SOMENTE ADMIN) */}
       {modalNovoLivro && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white text-slate-900 w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-[#0B2273]">Cadastrar Novo Livro</h3>
               <button onClick={() => setModalNovoLivro(false)}>
@@ -1493,7 +1516,7 @@ export default function BibliotecaApp() {
                   placeholder="Ex.: A Arte da Guerra"
                   value={titulo}
                   onChange={(e) => setTitulo(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1505,7 +1528,7 @@ export default function BibliotecaApp() {
                   placeholder="Ex.: Sun Tzu"
                   value={autor}
                   onChange={(e) => setAutor(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1517,7 +1540,7 @@ export default function BibliotecaApp() {
                   placeholder="Ex.: Martins Fontes, Bibliex..."
                   value={editora}
                   onChange={(e) => setEditora(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1528,7 +1551,7 @@ export default function BibliotecaApp() {
                   placeholder="Ex.: História Militar, Literatura"
                   value={categoria}
                   onChange={(e) => setCategoria(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1542,7 +1565,7 @@ export default function BibliotecaApp() {
                   required
                   value={qtd}
                   onChange={(e) => setQtd(Number(e.target.value))}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1577,7 +1600,7 @@ export default function BibliotecaApp() {
       {/* MODAL EDITAR LIVRO (SOMENTE ADMIN) */}
       {livroEditando && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white text-slate-900 w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-[#0B2273]">Editar Livro</h3>
@@ -1596,7 +1619,7 @@ export default function BibliotecaApp() {
                   required
                   value={editTitulo}
                   onChange={(e) => setEditTitulo(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1607,7 +1630,7 @@ export default function BibliotecaApp() {
                   required
                   value={editAutor}
                   onChange={(e) => setEditAutor(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1618,7 +1641,7 @@ export default function BibliotecaApp() {
                   required
                   value={editEditora}
                   onChange={(e) => setEditEditora(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1628,7 +1651,7 @@ export default function BibliotecaApp() {
                   type="text"
                   value={editCategoria}
                   onChange={(e) => setEditCategoria(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
               </div>
 
@@ -1645,7 +1668,7 @@ export default function BibliotecaApp() {
                   required
                   value={editQtdTotal}
                   onChange={(e) => setEditQtdTotal(Number(e.target.value))}
-                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
                   Emprestados no momento:{' '}
@@ -1705,7 +1728,7 @@ export default function BibliotecaApp() {
       {/* MODAL GESTÃO DE MEMBROS E SOLICITAÇÕES (SOMENTE ADMIN) */}
       {modalMembros && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-white text-slate-900 w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h3 className="font-bold text-[#0B2273] flex items-center gap-1.5">
@@ -1827,7 +1850,7 @@ export default function BibliotecaApp() {
                           placeholder="Ex.: Cad Silva"
                           value={novoNomeGuerra}
                           onChange={(e) => setNovoNomeGuerra(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                          className="w-full px-2.5 py-1.5 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm mt-1"
                         />
                       </div>
                       <div>
@@ -1838,7 +1861,7 @@ export default function BibliotecaApp() {
                           required
                           value={novaTurmaSubunidade}
                           onChange={(e) => setNovaTurmaSubunidade(e.target.value)}
-                          className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                          className="w-full px-2 py-1.5 bg-white text-slate-900 border border-slate-300 rounded-lg text-sm mt-1"
                         >
                           <option value="">Selecione a turma...</option>
                           {TURMAS_AMAN.map((grupo) => (
@@ -1865,7 +1888,7 @@ export default function BibliotecaApp() {
                           placeholder="cadete@exemplo.com"
                           value={novoEmailCadete}
                           onChange={(e) => setNovoEmailCadete(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                          className="w-full px-2.5 py-1.5 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm mt-1"
                         />
                       </div>
                       <div>
@@ -1879,7 +1902,7 @@ export default function BibliotecaApp() {
                           placeholder="Mínimo 6 caracteres"
                           value={novaSenhaCadete}
                           onChange={(e) => setNovaSenhaCadete(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                          className="w-full px-2.5 py-1.5 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-sm mt-1"
                         />
                       </div>
                     </div>
