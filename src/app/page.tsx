@@ -100,10 +100,6 @@ const TURMAS_AMAN = [
       '4º Ano Int - S6',
     ],
   },
-  {
-    grupo: 'Outros Integrantes',
-    opcoes: ['Oficial / Instrutor', 'Corpo Permanente / Civil'],
-  },
 ];
 
 interface Perfil {
