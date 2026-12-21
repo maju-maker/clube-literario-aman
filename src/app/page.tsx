@@ -83,8 +83,8 @@ export default function BibliotecaApp() {
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Estados de Login + Solicitação de Inscrição / Renovação
-  const [modoAcesso, setModoAcesso] = useState<'login' | 'novo' | 'renovacao'>('login');
+  // Estados de Login + Cadastro de Novo Membro
+  const [modoAcesso, setModoAcesso] = useState<'login' | 'cadastro'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
@@ -196,28 +196,26 @@ export default function BibliotecaApp() {
     if (error) setAuthError('Credenciais inválidas. Verifique seu e-mail e senha.');
   }
 
-  async function handleEnviarSolicitacao(e: React.FormEvent) {
+  async function handleEnviarCadastro(e: React.FormEvent) {
     e.preventDefault();
-    if (modoAcesso === 'login') return;
-
     setEnviandoSolicitacao(true);
+
     const { error } = await supabase.from('solicitacoes_acesso').insert({
-      tipo: modoAcesso,
+      tipo: 'novo',
       nome_guerra: solNomeGuerra.trim(),
       turma_subunidade: solTurmaSubunidade.trim(),
       email: solEmail.trim(),
       telefone: solTelefone.trim() || null,
-      senha_escolhida: modoAcesso === 'novo' ? solSenha : null,
+      senha_escolhida: solSenha,
     });
+
     setEnviandoSolicitacao(false);
 
     if (error) {
-      alert('Erro ao enviar solicitação: ' + error.message);
+      alert('Erro ao enviar cadastro: ' + error.message);
     } else {
       alert(
-        modoAcesso === 'novo'
-          ? 'Solicitação de inscrição enviada! Assim que a Coordenação do Clube Literário aprovar, você poderá entrar com o e-mail e a senha cadastrados.'
-          : 'Pedido de renovação de vínculo enviado! Seus dados atualizados serão confirmados pela Coordenação do Clube.'
+        'Cadastro enviado com sucesso! Assim que a Coordenação do Clube Literário aprovar, você poderá entrar com o e-mail e a senha escolhidos.'
       );
       setSolNomeGuerra('');
       setSolTurmaSubunidade('');
@@ -644,7 +642,7 @@ export default function BibliotecaApp() {
     );
   }
 
-  // TELA DE LOGIN + INSCRIÇÃO / RENOVAÇÃO DE MEMBROS
+  // TELA DE LOGIN + CADASTRO DE MEMBROS
   if (!session) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-[#061447] via-[#0B2273] to-[#081957]">
@@ -663,8 +661,8 @@ export default function BibliotecaApp() {
             </p>
           </div>
 
-          {/* Seletor: Entrar / Nova Inscrição / Renovar Vínculo */}
-          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+          {/* Seletor: Entrar / Fazer Cadastro */}
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
             <button
               type="button"
               onClick={() => setModoAcesso('login')}
@@ -678,25 +676,14 @@ export default function BibliotecaApp() {
             </button>
             <button
               type="button"
-              onClick={() => setModoAcesso('novo')}
+              onClick={() => setModoAcesso('cadastro')}
               className={`py-2 rounded-lg transition ${
-                modoAcesso === 'novo'
+                modoAcesso === 'cadastro'
                   ? 'bg-[#0B2273] text-amber-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Inscrever-se
-            </button>
-            <button
-              type="button"
-              onClick={() => setModoAcesso('renovacao')}
-              className={`py-2 rounded-lg transition ${
-                modoAcesso === 'renovacao'
-                  ? 'bg-[#0B2273] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Renovar Vínculo
+              Fazer Cadastro
             </button>
           </div>
 
@@ -742,19 +729,12 @@ export default function BibliotecaApp() {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleEnviarSolicitacao} className="space-y-3">
+            <form onSubmit={handleEnviarCadastro} className="space-y-3">
               <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950">
-                {modoAcesso === 'novo' ? (
-                  <p>
-                    <strong>Nova Inscrição:</strong> Preencha seus dados abaixo. Após aprovação da
-                    coordenação do clube, seu login será liberado com a senha escolhida.
-                  </p>
-                ) : (
-                  <p>
-                    <strong>Renovação de Membro Antigo:</strong> Atualize seu Ano/Curso ou
-                    Subunidade para manter seu cadastro ativo neste ano letivo.
-                  </p>
-                )}
+                <p>
+                  <strong>Cadastro de Membro:</strong> Preencha seus dados abaixo e crie sua
+                  senha. Assim que a Coordenação validar seu cadastro, seu acesso será liberado.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -788,7 +768,7 @@ export default function BibliotecaApp() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {modoAcesso === 'novo' ? 'E-mail para acesso *' : 'E-mail já cadastrado *'}
+                  E-mail para acesso *
                 </label>
                 <input
                   type="email"
@@ -813,33 +793,27 @@ export default function BibliotecaApp() {
                 />
               </div>
 
-              {modoAcesso === 'novo' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Crie uma senha de acesso *
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    placeholder="Mínimo 6 caracteres"
-                    value={solSenha}
-                    onChange={(e) => setSolSenha(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Crie uma senha de acesso *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="Mínimo 6 caracteres"
+                  value={solSenha}
+                  onChange={(e) => setSolSenha(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                />
+              </div>
 
               <button
                 type="submit"
                 disabled={enviandoSolicitacao}
                 className="w-full py-2.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 font-bold rounded-lg transition shadow"
               >
-                {enviandoSolicitacao
-                  ? 'Enviando...'
-                  : modoAcesso === 'novo'
-                  ? 'Enviar Pedido de Inscrição'
-                  : 'Solicitar Renovação de Vínculo'}
+                {enviandoSolicitacao ? 'Enviando...' : 'Solicitar Cadastro'}
               </button>
             </form>
           )}
@@ -1631,10 +1605,10 @@ export default function BibliotecaApp() {
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h3 className="font-bold text-[#0B2273] flex items-center gap-1.5">
-                  <Users className="w-4 h-4" /> Membros e Inscrições
+                  <Users className="w-4 h-4" /> Membros e Cadastros
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Aprove inscrições/renovações ou gerencie cadetes ativos
+                  Aprove novos cadastros ou gerencie os membros ativos
                 </p>
               </div>
               <button onClick={() => setModalMembros(false)}>
@@ -1677,7 +1651,7 @@ export default function BibliotecaApp() {
                     </p>
                   ) : solicitacoes.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-8">
-                      Nenhuma solicitação de inscrição ou renovação pendente no momento.
+                      Nenhuma solicitação de cadastro pendente no momento.
                     </p>
                   ) : (
                     solicitacoes.map((sol) => (
@@ -1691,14 +1665,8 @@ export default function BibliotecaApp() {
                               <span className="text-sm font-bold text-slate-900">
                                 {sol.nome_guerra}
                               </span>
-                              <span
-                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                                  sol.tipo === 'novo'
-                                    ? 'bg-sky-100 text-[#0B2273]'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {sol.tipo === 'novo' ? 'Nova Inscrição' : 'Renovação'}
+                              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-100 text-[#0B2273]">
+                                Novo Cadastro
                               </span>
                             </div>
                             <p className="text-xs text-slate-600 mt-0.5">
