@@ -1,19 +1,27 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+function getClientes(token: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!url || !serviceKey) {
-    throw new Error(
-      'Variável SUPABASE_SERVICE_ROLE_KEY não configurada no Vercel.'
-    );
+  if (!serviceKey) {
+    throw new Error('Variável SUPABASE_SERVICE_ROLE_KEY não encontrada no Vercel.');
   }
 
-  return createClient(url, serviceKey, {
+  // Cliente autenticado com o token da própria administradora
+  const supabaseUser = createClient(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  // Cliente administrativo para criar usuários no Auth
+  const supabaseAdmin = createClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  return { supabaseUser, supabaseAdmin };
 }
 
 async function verificarAdmin(req: Request) {
@@ -23,28 +31,31 @@ async function verificarAdmin(req: Request) {
   }
 
   const token = authHeader.replace('Bearer ', '').trim();
-  const supabaseAdmin = getSupabaseAdmin();
+  const { supabaseUser, supabaseAdmin } = getClientes(token);
 
   const {
     data: { user },
     error: userError,
-  } = await supabaseAdmin.auth.getUser(token);
+  } = await supabaseUser.auth.getUser(token);
 
   if (userError || !user) {
-    return { erro: 'Sessão inválida ou expirada. Faça login novamente.', status: 401 };
+    return { erro: 'Sessão expirada. Saia e entre novamente no site.', status: 401 };
   }
 
-  const { data: perfil, error: perfilError } = await supabaseAdmin
+  const { data: perfil, error: perfilError } = await supabaseUser
     .from('perfis')
     .select('is_admin')
     .eq('id', user.id)
     .single();
 
   if (perfilError || !perfil?.is_admin) {
-    return { erro: 'Acesso negado: usuário sem permissão de administrador.', status: 403 };
+    return {
+      erro: `Permissão negada (${perfilError?.message || 'is_admin = false'}).`,
+      status: 403,
+    };
   }
 
-  return { supabaseAdmin, user };
+  return { supabaseUser, supabaseAdmin, user };
 }
 
 export async function GET(req: Request) {
@@ -106,12 +117,11 @@ export async function POST(req: Request) {
 
       if (solError || !sol) {
         return NextResponse.json(
-          { error: 'Solicitação não encontrada.' },
+          { error: 'Solicitação não encontrada: ' + (solError?.message || '') },
           { status: 404 }
         );
       }
 
-      // Cria a conta no Supabase Auth
       const { data: novoUser, error: createError } =
         await supabaseAdmin.auth.admin.createUser({
           email: sol.email,
@@ -121,12 +131,15 @@ export async function POST(req: Request) {
 
       if (createError || !novoUser.user) {
         return NextResponse.json(
-          { error: createError?.message || 'Erro ao criar conta de acesso.' },
+          {
+            error:
+              createError?.message ||
+              'Erro ao criar usuário (verifique se SUPABASE_SERVICE_ROLE_KEY usa a chave service_role).',
+          },
           { status: 400 }
         );
       }
 
-      // Cria ou atualiza o perfil do cadete
       const { error: perfilError } = await supabaseAdmin.from('perfis').upsert({
         id: novoUser.user.id,
         nome_guerra: sol.nome_guerra,
@@ -141,7 +154,6 @@ export async function POST(req: Request) {
         );
       }
 
-      // Marca a solicitação como aprovada
       await supabaseAdmin
         .from('solicitacoes_acesso')
         .update({ status: 'aprovado' })
