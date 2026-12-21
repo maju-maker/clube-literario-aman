@@ -375,7 +375,83 @@ export default function BibliotecaApp() {
       const novaDataFormatada = data?.data_prevista
         ? new Date(data.data_prevista + 'T12:00:00').toLocaleDateString('pt-BR')
         : '+30 dias';
-      alert(`Empréstimo renovado com sucesso!\nNovo prazo de devolução: ${novaDataFormatada}.`); carregarDados(session.user.id); } }  function abrirModalDevolucao(emp: Emprestimo) { setEmprestimoDevolvendo(emp); setObsDevolucao(''); }  async function confirmarDevolucao(e: React.FormEvent) { e.preventDefault(); if (!session \vert{}\vert{} !emprestimoDevolvendo) return;  setSalvandoDevolucao(true); const { error } = await supabase .from('emprestimos') .update({ status: 'devolvido', data_devolucao: new Date().toISOString(), observacoes_devolucao: obsDevolucao.trim() \vert{}\vert{} 'Devolvido sem novas avarias.', }) .eq('id', emprestimoDevolvendo.id);  setSalvandoDevolucao(false);  if (error) { alert('Erro ao devolver: ' + error.message); } else { alert('Devolução e vistoria confirmadas! O exemplar já está disponível no catálogo.'); setEmprestimoDevolvendo(null); setObsDevolucao(''); carregarDados(session.user.id); } }  async function abrirComentarios(livro: Livro) { setLivroSelecionado(livro); const { data } = await supabase .from('comentarios') .select('*, perfis(nome_guerra, turma_subunidade)') .eq('livro_id', livro.id) .order('criado_em', { ascending: false });  setComentarios((data as Comentario[]) \vert{}\vert{} []); }  async function enviarComentario(e: React.FormEvent) { e.preventDefault(); if (!session \vert{}\vert{} !livroSelecionado \vert{}\vert{} !novoTexto.trim()) return;  const { error } = await supabase.from('comentarios').insert({ livro_id: livroSelecionado.id, usuario_id: session.user.id, nota: novaNota, texto: novoTexto.trim(), });  if (error) { alert('Erro ao publicar comentário: ' + error.message); } else { setNovoTexto(''); setNovaNota(5); abrirComentarios(livroSelecionado); } }  async function cadastrarLivro(e: React.FormEvent) { e.preventDefault(); if (!session) return; setEnviandoLivro(true);  let capaUrlFinal: string \vert{} null = null;  if (arquivoCapa) { const extensao = arquivoCapa.name.split('.').pop(); const nomeArquivo = `${Date.now()}-${Math.random().toString(36).substring(2)}.${extensao}`;
+      alert(`Empréstimo renovado com sucesso!\nNovo prazo de devolução: ${novaDataFormatada}.`);
+      carregarDados(session.user.id);
+    }
+  }
+
+  function abrirModalDevolucao(emp: Emprestimo) {
+    setEmprestimoDevolvendo(emp);
+    setObsDevolucao('');
+  }
+
+  async function confirmarDevolucao(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !emprestimoDevolvendo) return;
+
+    setSalvandoDevolucao(true);
+    const { error } = await supabase
+      .from('emprestimos')
+      .update({
+        status: 'devolvido',
+        data_devolucao: new Date().toISOString(),
+        observacoes_devolucao: obsDevolucao.trim() || 'Devolvido sem novas avarias.',
+      })
+      .eq('id', emprestimoDevolvendo.id);
+
+    setSalvandoDevolucao(false);
+
+    if (error) {
+      alert('Erro ao devolver: ' + error.message);
+    } else {
+      alert('Devolução e vistoria confirmadas! O exemplar já está disponível no catálogo.');
+      setEmprestimoDevolvendo(null);
+      setObsDevolucao('');
+      carregarDados(session.user.id);
+    }
+  }
+
+  async function abrirComentarios(livro: Livro) {
+    setLivroSelecionado(livro);
+    const { data } = await supabase
+      .from('comentarios')
+      .select('*, perfis(nome_guerra, turma_subunidade)')
+      .eq('livro_id', livro.id)
+      .order('criado_em', { ascending: false });
+
+    setComentarios((data as Comentario[]) || []);
+  }
+
+  async function enviarComentario(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !livroSelecionado || !novoTexto.trim()) return;
+
+    const { error } = await supabase.from('comentarios').insert({
+      livro_id: livroSelecionado.id,
+      usuario_id: session.user.id,
+      nota: novaNota,
+      texto: novoTexto.trim(),
+    });
+
+    if (error) {
+      alert('Erro ao publicar comentário: ' + error.message);
+    } else {
+      setNovoTexto('');
+      setNovaNota(5);
+      abrirComentarios(livroSelecionado);
+    }
+  }
+
+  async function cadastrarLivro(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session) return;
+    setEnviandoLivro(true);
+
+    let capaUrlFinal: string | null = null;
+
+    if (arquivoCapa) {
+      const extensao = arquivoCapa.name.split('.').pop();
+      const nomeArquivo = `${Date.now()}-${Math.random().toString(36).substring(2)}.${extensao}`;
 
       const { error: uploadError } = await supabase.storage
         .from('capas')
@@ -525,7 +601,30 @@ export default function BibliotecaApp() {
     if (!session?.access_token) return;
     setCarregandoMembros(true);
     const res = await fetch('/api/admin/membros', {
-      headers: { Authorization: `Bearer ${session.access_token}` }, }); const data = await res.json(); setCarregandoMembros(false);  if (!res.ok) { alert(data.error \vert{}\vert{} 'Erro ao carregar membros.'); } else { setMembros(data.membros \vert{}\vert{} []); const listaSol = data.solicitacoes \vert{}\vert{} []; setSolicitacoes(listaSol); setAbaModalMembros(listaSol.length > 0 ? 'solicitacoes' : 'membros'); } }  async function processarSolicitacao(solicitacaoId: string, decisao: 'aprovar' \vert{} 'recusar') { if (!session?.access_token) return; setProcessandoSolId(solicitacaoId);  const res = await fetch('/api/admin/membros', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`,
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    const data = await res.json();
+    setCarregandoMembros(false);
+
+    if (!res.ok) {
+      alert(data.error || 'Erro ao carregar membros.');
+    } else {
+      setMembros(data.membros || []);
+      const listaSol = data.solicitacoes || [];
+      setSolicitacoes(listaSol);
+      setAbaModalMembros(listaSol.length > 0 ? 'solicitacoes' : 'membros');
+    }
+  }
+
+  async function processarSolicitacao(solicitacaoId: string, decisao: 'aprovar' | 'recusar') {
+    if (!session?.access_token) return;
+    setProcessandoSolId(solicitacaoId);
+
+    const res = await fetch('/api/admin/membros', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
       },
       body: JSON.stringify({
         acao: 'processar_solicitacao',
@@ -557,7 +656,24 @@ export default function BibliotecaApp() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`, }, body: JSON.stringify({ email: novoEmailCadete, password: novaSenhaCadete, nome_guerra: novoNomeGuerra, turma_subunidade: novaTurmaSubunidade, is_admin: novoIsAdmin, }), });  const data = await res.json(); setSalvandoCadete(false);  if (!res.ok) { alert('Erro ao cadastrar cadete: ' + (data.error \vert{}\vert{} 'Falha desconhecida')); } else { alert(`Cadete ${novoNomeGuerra} cadastrado com sucesso!`);
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        email: novoEmailCadete,
+        password: novaSenhaCadete,
+        nome_guerra: novoNomeGuerra,
+        turma_subunidade: novaTurmaSubunidade,
+        is_admin: novoIsAdmin,
+      }),
+    });
+
+    const data = await res.json();
+    setSalvandoCadete(false);
+
+    if (!res.ok) {
+      alert('Erro ao cadastrar cadete: ' + (data.error || 'Falha desconhecida'));
+    } else {
+      alert(`Cadete ${novoNomeGuerra} cadastrado com sucesso!`);
       setNovoEmailCadete('');
       setNovaSenhaCadete('');
       setNovoNomeGuerra('');
@@ -595,7 +711,9 @@ export default function BibliotecaApp() {
     if (!session?.access_token) return;
     if (!confirm(`Deseja realmente remover o acesso de ${membro.nome_guerra}?`)) return;
 
-    const res = await fetch(`/api/admin/membros?id=${membro.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${session.access_token}` },
+    const res = await fetch(`/api/admin/membros?id=${membro.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session.access_token}` },
     });
 
     if (res.ok) {
@@ -837,7 +955,7 @@ export default function BibliotecaApp() {
                 Clube Literário AMAN
               </h1>
               <p className="text-xs text-sky-200 truncate">
-                {perfil ? `${perfil.nome_guerra} •${perfil.turma_subunidade}` : 'Membro'}
+                {perfil ? `${perfil.nome_guerra} • ${perfil.turma_subunidade}` : 'Membro'}
               </p>
             </div>
           </div>
@@ -896,4 +1014,965 @@ export default function BibliotecaApp() {
           </button>
           <button
             onClick={() => setAba('ativos')}
-            className={`py
+            className={`py-2 rounded-lg transition ${
+              aba === 'ativos'
+                ? 'bg-[#0B2273] text-amber-300 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Emprestados ({emprestimos.length})
+          </button>
+        </div>
+
+        {/* ABA 1: CATÁLOGO */}
+        {aba === 'catalogo' && (
+          <div className="mt-4 space-y-4">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+              <input
+                type="text"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por título, autor ou editora..."
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+              />
+            </div>
+
+            <div className="space-y-3">
+              {livrosFiltrados.map((livro) => {
+                const disponivel = livro.exemplares_disponiveis > 0;
+                const jaPeguei = meusEmprestimos.some((e) => e.livro_id === livro.id);
+
+                return (
+                  <div
+                    key={livro.id}
+                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-3"
+                  >
+                    <div className="flex gap-3">
+                      <div className="w-16 h-24 rounded-lg bg-slate-100 border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
+                        {livro.capa_url ? (
+                          <img
+                            src={livro.capa_url}
+                            alt={`Capa de ${livro.titulo}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <BookOpen className="w-6 h-6 text-slate-400" />
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h2 className="font-bold text-slate-900 leading-snug">{livro.titulo}</h2>
+
+                          {perfil?.is_admin && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => abrirModalEdicaoLivro(livro)}
+                                title="Editar livro"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#0B2273] transition"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => excluirLivro(livro)}
+                                title="Excluir livro"
+                                className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <p className="text-sm text-slate-700 mt-0.5">{livro.autor}</p>
+                        <p className="text-xs text-slate-500">
+                          Editora: {livro.editora || 'Não informada'} • {livro.categoria}
+                        </p>
+
+                        <div className="mt-2">
+                          <span
+                            className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                              disponivel
+                                ? 'bg-sky-100 text-[#0B2273]'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {livro.exemplares_disponiveis === 0
+                              ? `0 cópias disponíveis (de ${livro.exemplares_total})`
+                              : livro.exemplares_disponiveis === 1
+                              ? `1 cópia disponível (de ${livro.exemplares_total})`
+                              : `${livro.exemplares_disponiveis} cópias disponíveis (de ${livro.exemplares_total})`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        onClick={() => abrirComentarios(livro)}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50"
+                      >
+                        <MessageSquare className="w-4 h-4" /> Resenhas
+                      </button>
+
+                      {jaPeguei ? (
+                        <span className="flex-1 text-center py-2 px-3 rounded-lg bg-slate-100 text-slate-600 text-xs font-medium">
+                          Já está com você
+                        </span>
+                      ) : (
+                        <button
+                          disabled={!disponivel}
+                          onClick={() => abrirModalEmprestimo(livro)}
+                          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition ${
+                            disponivel
+                              ? 'bg-[#0B2273] hover:bg-[#081957] text-amber-300'
+                              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          {disponivel ? 'Pegar Emprestado' : 'Indisponível'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ABA 2: MEUS EMPRÉSTIMOS */}
+        {aba === 'meus' && (
+          <div className="mt-4 space-y-3">
+            {meusEmprestimos.length === 0 ? (
+              <p className="text-center text-sm text-slate-500 py-8">
+                Você não possui nenhum livro emprestado no momento.
+              </p>
+            ) : (
+              meusEmprestimos.map((emp) => {
+                const usadas = emp.renovacoes_realizadas ?? 0;
+                const limite = emp.limite_renovacoes ?? 2;
+                const podeRenovar = usadas < limite;
+                const atrasado = new Date(emp.data_prevista + 'T23:59:59') < new Date();
+
+                return (
+                  <div
+                    key={emp.id}
+                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-bold text-slate-900">{emp.livros?.titulo}</h3>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-sky-50 text-[#0B2273] border border-sky-200 font-semibold shrink-0">
+                          Renovações: {usadas}/{limite}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {emp.livros?.autor} • Editora: {emp.livros?.editora}
+                      </p>
+                      <p
+                        className={`text-xs font-medium mt-1.5 flex items-center gap-1 ${
+                          atrasado ? 'text-red-600' : 'text-amber-700'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        {atrasado ? 'Prazo vencido em:' : 'Devolução prevista até:'}{' '}
+                        {new Date(emp.data_prevista + 'T12:00:00').toLocaleDateString('pt-BR')}
+                      </p>
+                      {emp.observacoes_estado && (
+                        <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded mt-2 border border-slate-100">
+                          <strong>Vistoria na retirada:</strong> {emp.observacoes_estado}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        disabled={!podeRenovar || renovandoId === emp.id}
+                        onClick={() => renovarEmprestimo(emp.id)}
+                        className={`w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border transition ${
+                          podeRenovar
+                            ? 'border-[#0B2273] text-[#0B2273] bg-sky-50 hover:bg-sky-100'
+                            : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
+                        }`}
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${renovandoId === emp.id ? 'animate-spin' : ''}`}
+                        />
+                        {renovandoId === emp.id
+                          ? 'Renovando...'
+                          : podeRenovar
+                          ? `Renovar +30 dias (${limite - usadas} restante${
+                              limite - usadas > 1 ? 's' : ''
+                            })`
+                          : 'Limite de 2 renovações atingido'}
+                      </button>
+
+                      <button
+                        onClick={() => abrirModalDevolucao(emp)}
+                        className="w-full py-2 px-3 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Registrar Devolução
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* ABA 3: LIVROS EM CIRCULAÇÃO NO CLUBE */}
+        {aba === 'ativos' && (
+          <div className="mt-4 space-y-3">
+            {emprestimos.length === 0 ? (
+              <p className="text-center text-sm text-slate-500 py-8">
+                Todos os livros do acervo estão disponíveis na estante.
+              </p>
+            ) : (
+              emprestimos.map((emp) => {
+                const usadas = emp.renovacoes_realizadas ?? 0;
+                const limite = emp.limite_renovacoes ?? 2;
+                const atrasado = new Date(emp.data_prevista + 'T23:59:59') < new Date();
+
+                return (
+                  <div
+                    key={emp.id}
+                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-bold text-slate-900 text-sm">{emp.livros?.titulo}</h3>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        Renovações: {usadas}/{limite}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 flex items-center gap-1">
+                      <UserCheck className="w-3.5 h-3.5 text-[#0B2273]" /> Com:{' '}
+                      <strong>{emp.perfis?.nome_guerra}</strong> ({emp.perfis?.turma_subunidade})
+                    </p>
+                    <p
+                      className={`text-xs ${
+                        atrasado ? 'text-red-600 font-semibold' : 'text-slate-500'
+                      }`}
+                    >
+                      Previsão de retorno:{' '}
+                      {new Date(emp.data_prevista + 'T12:00:00').toLocaleDateString('pt-BR')}
+                      {atrasado ? ' (Atrasado)' : ''}
+                    </p>
+                    {emp.observacoes_estado && (
+                      <p className="text-xs text-slate-500 italic">
+                        Estado registrado: {emp.observacoes_estado}
+                      </p>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* MODAL DE CONFIRMAÇÃO DE EMPRÉSTIMO + REGISTRO DE DEFEITOS */}
+      {livroEmprestimo && (
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-[#0B2273]">Confirmar Empréstimo</h3>
+                <p className="text-xs text-slate-500">{livroEmprestimo.titulo}</p>
+              </div>
+              <button onClick={() => setLivroEmprestimo(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
+              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <div>
+                <p className="font-semibold">Prazo de empréstimo: 30 dias (até 2 renovações)</p>
+                <p className="mt-0.5">
+                  Devolução prevista até{' '}
+                  <strong>
+                    {new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR')}
+                  </strong>
+                  .
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={confirmarEmprestimo} className="space-y-3">
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Observação de defeitos antes do empréstimo (opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={defeitosObservados}
+                  onChange={(e) => setDefeitosObservados(e.target.value)}
+                  placeholder="Ex.: Mancha na capa, página 42 com pequeno rasgo, grifos a lápis... (Deixe em branco se o exemplar estiver íntegro)"
+                  className="w-full p-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setLivroEmprestimo(null)}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoEmprestimo}
+                  className="flex-1 py-2.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
+                >
+                  {salvandoEmprestimo ? 'Registrando...' : 'Confirmar Retirada'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMAÇÃO DE DEVOLUÇÃO + VISTORIA DE RETORNO */}
+      {emprestimoDevolvendo && (
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-[#0B2273]">Vistoria e Devolução</h3>
+                <p className="text-xs text-slate-500">{emprestimoDevolvendo.livros?.titulo}</p>
+              </div>
+              <button onClick={() => setEmprestimoDevolvendo(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            {emprestimoDevolvendo.observacoes_estado && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700">
+                <p className="font-semibold text-slate-800 mb-0.5">
+                  Registro da vistoria na retirada:
+                </p>
+                <p>{emprestimoDevolvendo.observacoes_estado}</p>
+              </div>
+            )}
+
+            <form onSubmit={confirmarDevolucao} className="space-y-3">
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Observações de estado ou novas avarias na devolução (opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={obsDevolucao}
+                  onChange={(e) => setObsDevolucao(e.target.value)}
+                  placeholder="Deixe em branco se o livro está sendo devolvido nas mesmas condições da retirada, ou descreva qualquer nova avaria..."
+                  className="w-full p-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEmprestimoDevolvendo(null)}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoDevolucao}
+                  className="flex-1 py-2.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
+                >
+                  {salvandoDevolucao ? 'Confirmando...' : 'Concluir Devolução'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE COMENTÁRIOS E RESENHAS */}
+      {livroSelecionado && (
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-lg rounded-2xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-[#0B2273]">{livroSelecionado.titulo}</h3>
+                <p className="text-xs text-slate-500">Comentários e avaliações dos cadetes</p>
+              </div>
+              <button onClick={() => setLivroSelecionado(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4 flex-1">
+              <form onSubmit={enviarComentario} className="bg-slate-50 p-3 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-700">Sua avaliação:</span>
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        type="button"
+                        key={n}
+                        onClick={() => setNovaNota(n)}
+                        className="p-0.5"
+                      >
+                        <Star
+                          className={`w-5 h-5 ${
+                            n <= novaNota ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <textarea
+                  required
+                  rows={2}
+                  value={novoTexto}
+                  onChange={(e) => setNovoTexto(e.target.value)}
+                  placeholder="Escreva suas impressões sobre a obra..."
+                  className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                />
+
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-[#0B2273] text-amber-300 rounded-lg text-xs font-bold"
+                >
+                  Publicar Comentário
+                </button>
+              </form>
+
+              <div className="space-y-3">
+                {comentarios.length === 0 ? (
+                  <p className="text-center text-xs text-slate-400 py-4">
+                    Ainda não há comentários para este livro. Seja o primeiro!
+                  </p>
+                ) : (
+                  comentarios.map((c) => (
+                    <div key={c.id} className="border-b border-slate-100 pb-3 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800">
+                          {c.perfis?.nome_guerra}{' '}
+                          <span className="font-normal text-slate-400">
+                            ({c.perfis?.turma_subunidade})
+                          </span>
+                        </span>
+                        <span className="text-xs text-amber-500 font-semibold">
+                          {'★'.repeat(c.nota)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-slate-700">{c.texto}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CADASTRO DE NOVO LIVRO (SOMENTE ADMIN) */}
+      {modalNovoLivro && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-[#0B2273]">Cadastrar Novo Livro</h3>
+              <button onClick={() => setModalNovoLivro(false)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <form onSubmit={cadastrarLivro} className="space-y-3">
+              <div>
+                <label className="text-xs font-medium text-slate-700">Título *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex.: A Arte da Guerra"
+                  value={titulo}
+                  onChange={(e) => setTitulo(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Autor *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex.: Sun Tzu"
+                  value={autor}
+                  onChange={(e) => setAutor(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Editora *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex.: Martins Fontes, Bibliex..."
+                  value={editora}
+                  onChange={(e) => setEditora(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Categoria</label>
+                <input
+                  type="text"
+                  placeholder="Ex.: História Militar, Literatura"
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">
+                  Quantidade de exemplares *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={qtd}
+                  onChange={(e) => setQtd(Number(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">
+                  Foto da capa (opcional)
+                </label>
+                <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 border border-dashed border-slate-300 rounded-lg text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
+                  <ImagePlus className="w-4 h-4 text-[#0B2273]" />
+                  {arquivoCapa ? arquivoCapa.name : 'Selecionar imagem ou tirar foto'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setArquivoCapa(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={enviandoLivro}
+                className="w-full py-2.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
+              >
+                {enviandoLivro ? 'Salvando...' : 'Salvar Livro no Acervo'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR LIVRO (SOMENTE ADMIN) */}
+      {livroEditando && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-[#0B2273]">Editar Livro</h3>
+                <p className="text-xs text-slate-500">Atualize os dados ou exemplares da obra</p>
+              </div>
+              <button onClick={() => setLivroEditando(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <form onSubmit={salvarEdicaoLivro} className="space-y-3">
+              <div>
+                <label className="text-xs font-medium text-slate-700">Título *</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitulo}
+                  onChange={(e) => setEditTitulo(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Autor *</label>
+                <input
+                  type="text"
+                  required
+                  value={editAutor}
+                  onChange={(e) => setEditAutor(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Editora *</label>
+                <input
+                  type="text"
+                  required
+                  value={editEditora}
+                  onChange={(e) => setEditEditora(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">Categoria</label>
+                <input
+                  type="text"
+                  value={editCategoria}
+                  onChange={(e) => setEditCategoria(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700">
+                  Quantidade total de exemplares *
+                </label>
+                <input
+                  type="number"
+                  min={Math.max(
+                    1,
+                    livroEditando.exemplares_total - livroEditando.exemplares_disponiveis
+                  )}
+                  required
+                  value={editQtdTotal}
+                  onChange={(e) => setEditQtdTotal(Number(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Emprestados no momento:{' '}
+                  <strong>
+                    {livroEditando.exemplares_total - livroEditando.exemplares_disponiveis}
+                  </strong>{' '}
+                  • Novos disponíveis após salvar:{' '}
+                  <strong>
+                    {Math.max(
+                      0,
+                      editQtdTotal -
+                        (livroEditando.exemplares_total - livroEditando.exemplares_disponiveis)
+                    )}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">
+                  Trocar foto da capa (opcional)
+                </label>
+                <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 border border-dashed border-slate-300 rounded-lg text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
+                  <ImagePlus className="w-4 h-4 text-[#0B2273]" />
+                  {editArquivoCapa
+                    ? editArquivoCapa.name
+                    : 'Selecionar nova imagem (mantém a atual se vazio)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setEditArquivoCapa(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setLivroEditando(null)}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoEdicao}
+                  className="flex-1 py-2.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
+                >
+                  {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL GESTÃO DE MEMBROS E SOLICITAÇÕES (SOMENTE ADMIN) */}
+      {modalMembros && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="font-bold text-[#0B2273] flex items-center gap-1.5">
+                  <Users className="w-4 h-4" /> Membros e Cadastros
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Aprove novos cadastros ou gerencie os membros ativos
+                </p>
+              </div>
+              <button onClick={() => setModalMembros(false)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            {/* Sub-abas do Modal Admin */}
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+              <button
+                onClick={() => setAbaModalMembros('solicitacoes')}
+                className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+                  abaModalMembros === 'solicitacoes'
+                    ? 'bg-[#0B2273] text-amber-300 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Solicitações ({solicitacoes.length})
+              </button>
+              <button
+                onClick={() => setAbaModalMembros('membros')}
+                className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+                  abaModalMembros === 'membros'
+                    ? 'bg-[#0B2273] text-amber-300 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Membros Ativos ({membros.length})
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-4 pr-1">
+              {abaModalMembros === 'solicitacoes' ? (
+                <div className="space-y-2.5">
+                  {carregandoMembros ? (
+                    <p className="text-xs text-slate-500 text-center py-6">
+                      Carregando solicitações...
+                    </p>
+                  ) : solicitacoes.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-8">
+                      Nenhuma solicitação de cadastro pendente no momento.
+                    </p>
+                  ) : (
+                    solicitacoes.map((sol) => (
+                      <div
+                        key={sol.id}
+                        className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-bold text-slate-900">
+                                {sol.nome_guerra}
+                              </span>
+                              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-100 text-[#0B2273]">
+                                Novo Cadastro
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              {sol.turma_subunidade} • {sol.email}
+                            </p>
+                            {sol.telefone && (
+                              <p className="text-xs font-medium text-emerald-700 mt-0.5">
+                                WhatsApp: {sol.telefone}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            disabled={processandoSolId === sol.id}
+                            onClick={() => processarSolicitacao(sol.id, 'recusar')}
+                            className="flex-1 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold"
+                          >
+                            Recusar
+                          </button>
+                          <button
+                            disabled={processandoSolId === sol.id}
+                            onClick={() => processarSolicitacao(sol.id, 'aprovar')}
+                            className="flex-1 py-1.5 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            {processandoSolId === sol.id ? 'Processando...' : 'Aprovar'}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Formulário Cadastro Manual */}
+                  <form
+                    onSubmit={cadastrarCadete}
+                    className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3"
+                  >
+                    <p className="text-xs font-bold text-[#0B2273]">
+                      Cadastrar Cadete Manualmente
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-xs font-medium text-slate-700">
+                          Nome de Guerra *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ex.: Cad Silva"
+                          value={novoNomeGuerra}
+                          onChange={(e) => setNovoNomeGuerra(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-700">
+                          Ano / Curso / Turma (SU) *
+                        </label>
+                        <select
+                          required
+                          value={novaTurmaSubunidade}
+                          onChange={(e) => setNovaTurmaSubunidade(e.target.value)}
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                        >
+                          <option value="">Selecione a turma...</option>
+                          {TURMAS_AMAN.map((grupo) => (
+                            <optgroup key={grupo.grupo} label={grupo.grupo}>
+                              {grupo.opcoes.map((opcao) => (
+                                <option key={opcao} value={opcao}>
+                                  {opcao}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-xs font-medium text-slate-700">
+                          E-mail de acesso *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          placeholder="cadete@exemplo.com"
+                          value={novoEmailCadete}
+                          onChange={(e) => setNovoEmailCadete(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-700">
+                          Senha inicial *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={6}
+                          placeholder="Mínimo 6 caracteres"
+                          value={novaSenhaCadete}
+                          onChange={(e) => setNovaSenhaCadete(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm mt-1 bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={novoIsAdmin}
+                        onChange={(e) => setNovoIsAdmin(e.target.checked)}
+                        className="rounded text-[#0B2273] focus:ring-[#0B2273]"
+                      />
+                      Conceder acesso de Administrador (pode gerenciar livros e membros)
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={salvandoCadete}
+                      className="w-full py-2 bg-[#0B2273] hover:bg-[#081957] text-amber-300 rounded-lg text-xs font-bold"
+                    >
+                      {salvandoCadete ? 'Cadastrando...' : 'Criar Conta do Cadete'}
+                    </button>
+                  </form>
+
+                  {/* Lista de Membros Cadastrados */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-slate-700">
+                      Membros Cadastrados ({membros.length})
+                    </p>
+
+                    {carregandoMembros ? (
+                      <p className="text-xs text-slate-500 text-center py-4">
+                        Carregando lista...
+                      </p>
+                    ) : (
+                      membros.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-semibold text-slate-900 truncate">
+                                {m.nome_guerra}
+                              </span>
+                              {m.is_admin && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
+                                  Admin
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 truncate">{m.turma_subunidade}</p>
+                          </div>
+
+                          {m.id !== session.user.id && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => alternarAdminMembro(m)}
+                                title={
+                                  m.is_admin
+                                    ? 'Remover permissão de Admin'
+                                    : 'Tornar Administrador'
+                                }
+                                className={`p-1.5 rounded-lg border text-xs ${
+                                  m.is_admin
+                                    ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                    : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                                }`}
+                              >
+                                <Shield className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => excluirMembro(m)}
+                                title="Remover membro"
+                                className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
