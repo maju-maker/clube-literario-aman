@@ -113,7 +113,7 @@ const GENEROS_SUGERIDOS = [
   'Ficção Científica e Fantasia',
   'Filosofia e Sociologia',
   'Geopolítica e Relações Internacionais',
-  'História Geral e do Brasil',
+  'História',
   'Liderança e Gestão',
   'Literatura Brasileira',
   'Literatura Estrangeira',
