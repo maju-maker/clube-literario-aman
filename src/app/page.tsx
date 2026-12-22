@@ -22,6 +22,7 @@ import {
   Pencil,
   UserPlus,
   Check,
+  Tag,
 } from 'lucide-react';
 
 // Lista estruturada de Turmas / Subunidades da AMAN
@@ -102,6 +103,34 @@ const TURMAS_AMAN = [
   },
 ];
 
+// Sugestões padronizadas de gêneros literários
+const GENEROS_SUGERIDOS = [
+  'Autoajuda e Desenvolvimento Pessoal',
+  'Biografia e Memórias',
+  'Clássicos da Literatura',
+  'Economia e Finanças',
+  'Estratégia e História Militar',
+  'Ficção Científica e Fantasia',
+  'Filosofia e Sociologia',
+  'Geopolítica e Relações Internacionais',
+  'História Geral e do Brasil',
+  'Liderança e Gestão',
+  'Literatura Brasileira',
+  'Literatura Estrangeira',
+  'Romance',
+  'Suspense e Policial',
+];
+
+// Função auxiliar que converte a string salva no banco ("Gênero 1, Gênero 2") em lista limpa
+function extrairGenerosLivro(categoria?: string | null): string[] {
+  if (!categoria || !categoria.trim()) return ['Geral'];
+  const lista = categoria
+    .split(',')
+    .map((g) => g.trim())
+    .filter(Boolean);
+  return lista.length > 0 ? Array.from(new Set(lista)) : ['Geral'];
+}
+
 interface Perfil {
   id: string;
   nome_guerra: string;
@@ -173,11 +202,12 @@ export default function BibliotecaApp() {
   const [solSenha, setSolSenha] = useState('');
   const [enviandoSolicitacao, setEnviandoSolicitacao] = useState(false);
 
-  // Estados do Acervo e Navegação
+  // Estados do Acervo, Busca e Filtro por Gênero
   const [aba, setAba] = useState<'catalogo' | 'meus' | 'ativos'>('catalogo');
   const [livros, setLivros] = useState<Livro[]>([]);
   const [emprestimos, setEmprestimos] = useState<Emprestimo[]>([]);
   const [busca, setBusca] = useState('');
+  const [generoSelecionado, setGeneroSelecionado] = useState<string>('Todos');
   const [renovandoId, setRenovandoId] = useState<string | null>(null);
 
   // Modal de Confirmação de Empréstimo + Vistoria de Retirada
@@ -196,22 +226,26 @@ export default function BibliotecaApp() {
   const [novaNota, setNovaNota] = useState(5);
   const [novoTexto, setNovoTexto] = useState('');
 
-  // Modal Novo Livro (Admin)
+  // Modal Novo Livro (Admin) - com suporte a múltiplos gêneros
   const [modalNovoLivro, setModalNovoLivro] = useState(false);
   const [titulo, setTitulo] = useState('');
   const [autor, setAutor] = useState('');
   const [editora, setEditora] = useState('');
-  const [categoria, setCategoria] = useState('Estratégia e História');
+  const [generosNovoLivro, setGenerosNovoLivro] = useState<string[]>([
+    'Estratégia e História Militar',
+  ]);
+  const [novoGeneroCustom, setNovoGeneroCustom] = useState('');
   const [qtd, setQtd] = useState(1);
   const [arquivoCapa, setArquivoCapa] = useState<File | null>(null);
   const [enviandoLivro, setEnviandoLivro] = useState(false);
 
-  // Modal Editar Livro (Admin)
+  // Modal Editar Livro (Admin) - com suporte a múltiplos gêneros
   const [livroEditando, setLivroEditando] = useState<Livro | null>(null);
   const [editTitulo, setEditTitulo] = useState('');
   const [editAutor, setEditAutor] = useState('');
   const [editEditora, setEditEditora] = useState('');
-  const [editCategoria, setEditCategoria] = useState('');
+  const [editGeneros, setEditGeneros] = useState<string[]>([]);
+  const [editGeneroCustom, setEditGeneroCustom] = useState('');
   const [editQtdTotal, setEditQtdTotal] = useState(1);
   const [editArquivoCapa, setEditArquivoCapa] = useState<File | null>(null);
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
@@ -438,9 +472,44 @@ export default function BibliotecaApp() {
     }
   }
 
+  // Helpers de seleção múltipla de gêneros
+  function toggleGenero(listaAtual: string[], genero: string): string[] {
+    if (listaAtual.includes(genero)) {
+      return listaAtual.filter((g) => g !== genero);
+    }
+    return [...listaAtual, genero];
+  }
+
+  function adicionarGeneroPersonalizado(
+    listaAtual: string[],
+    valorDigitado: string,
+    setLista: (v: string[]) => void,
+    limparInput: (v: string) => void
+  ) {
+    const limpo = valorDigitado.replace(/,/g, '').trim();
+    if (!limpo) return;
+    if (!listaAtual.some((g) => g.toLowerCase() === limpo.toLowerCase())) {
+      setLista([...listaAtual, limpo]);
+    }
+    limparInput('');
+  }
+
   async function cadastrarLivro(e: React.FormEvent) {
     e.preventDefault();
     if (!session) return;
+
+    // Inclui também caso o admin tenha digitado um gênero no campo extra e esquecido de clicar em "+"
+    const listaFinal = [...generosNovoLivro];
+    const extraLimpo = novoGeneroCustom.replace(/,/g, '').trim();
+    if (extraLimpo && !listaFinal.some((g) => g.toLowerCase() === extraLimpo.toLowerCase())) {
+      listaFinal.push(extraLimpo);
+    }
+
+    if (listaFinal.length === 0) {
+      alert('Selecione ou adicione pelo menos um gênero para o livro.');
+      return;
+    }
+
     setEnviandoLivro(true);
 
     let capaUrlFinal: string | null = null;
@@ -463,11 +532,15 @@ export default function BibliotecaApp() {
       capaUrlFinal = urlData.publicUrl;
     }
 
+    const categoriaFormatada = listaFinal
+      .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+      .join(', ');
+
     const { error } = await supabase.from('livros').insert({
       titulo: titulo.trim(),
       autor: autor.trim(),
       editora: editora.trim(),
-      categoria: categoria.trim(),
+      categoria: categoriaFormatada,
       capa_url: capaUrlFinal,
       exemplares_total: qtd,
       exemplares_disponiveis: qtd,
@@ -481,6 +554,8 @@ export default function BibliotecaApp() {
       setTitulo('');
       setAutor('');
       setEditora('');
+      setGenerosNovoLivro(['Estratégia e História Militar']);
+      setNovoGeneroCustom('');
       setQtd(1);
       setArquivoCapa(null);
       setModalNovoLivro(false);
@@ -494,7 +569,8 @@ export default function BibliotecaApp() {
     setEditTitulo(livro.titulo);
     setEditAutor(livro.autor);
     setEditEditora(livro.editora || '');
-    setEditCategoria(livro.categoria || '');
+    setEditGeneros(extrairGenerosLivro(livro.categoria));
+    setEditGeneroCustom('');
     setEditQtdTotal(livro.exemplares_total);
     setEditArquivoCapa(null);
   }
@@ -502,6 +578,17 @@ export default function BibliotecaApp() {
   async function salvarEdicaoLivro(e: React.FormEvent) {
     e.preventDefault();
     if (!session || !livroEditando) return;
+
+    const listaFinal = [...editGeneros];
+    const extraLimpo = editGeneroCustom.replace(/,/g, '').trim();
+    if (extraLimpo && !listaFinal.some((g) => g.toLowerCase() === extraLimpo.toLowerCase())) {
+      listaFinal.push(extraLimpo);
+    }
+
+    if (listaFinal.length === 0) {
+      alert('Selecione ou adicione pelo menos um gênero para o livro.');
+      return;
+    }
 
     const emprestadosNoMomento =
       livroEditando.exemplares_total - livroEditando.exemplares_disponiveis;
@@ -535,6 +622,9 @@ export default function BibliotecaApp() {
     }
 
     const novosDisponiveis = editQtdTotal - emprestadosNoMomento;
+    const categoriaFormatada = listaFinal
+      .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+      .join(', ');
 
     const { error } = await supabase
       .from('livros')
@@ -542,7 +632,7 @@ export default function BibliotecaApp() {
         titulo: editTitulo.trim(),
         autor: editAutor.trim(),
         editora: editEditora.trim(),
-        categoria: editCategoria.trim(),
+        categoria: categoriaFormatada,
         capa_url: capaUrlAtualizada,
         exemplares_total: editQtdTotal,
         exemplares_disponiveis: novosDisponiveis,
@@ -596,7 +686,6 @@ export default function BibliotecaApp() {
   async function carregarMembros() {
     setCarregandoMembros(true);
 
-    // Busca direta autenticada no Supabase (evita bloqueios de rota)
     const [solRes, memRes] = await Promise.all([
       supabase
         .from('solicitacoes_acesso')
@@ -607,13 +696,6 @@ export default function BibliotecaApp() {
     ]);
 
     setCarregandoMembros(false);
-
-    if (solRes.error) {
-      console.error('Erro ao carregar solicitações:', solRes.error.message);
-    }
-    if (memRes.error) {
-      console.error('Erro ao carregar perfis:', memRes.error.message);
-    }
 
     const listaSol = (solRes.data as SolicitacaoAcesso[]) || [];
     const listaMem = (memRes.data as Perfil[]) || [];
@@ -642,7 +724,6 @@ export default function BibliotecaApp() {
       return;
     }
 
-    // Aprovar cria o usuário no Auth via API administrativa
     const res = await fetch('/api/admin/membros', {
       method: 'POST',
       headers: {
@@ -775,7 +856,6 @@ export default function BibliotecaApp() {
             </p>
           </div>
 
-          {/* Seletor: Entrar / Fazer Cadastro */}
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
             <button
               type="button"
@@ -949,14 +1029,270 @@ export default function BibliotecaApp() {
     );
   }
 
-  const livrosFiltrados = livros.filter(
-    (l) =>
-      l.titulo.toLowerCase().includes(busca.toLowerCase()) ||
-      l.autor.toLowerCase().includes(busca.toLowerCase()) ||
-      (l.editora && l.editora.toLowerCase().includes(busca.toLowerCase()))
-  );
+  // 1. Extrai TODOS os gêneros únicos (inclusive de livros com múltiplos gêneros) e ordena de A a Z
+  const generosDisponiveis = Array.from(
+    new Set(livros.flatMap((l) => extrairGenerosLivro(l.categoria)))
+  ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  // Todas as opções disponíveis para o seletor múltiplo nos modais de Admin
+  const opcoesGenerosAdmin = Array.from(
+    new Set([...GENEROS_SUGERIDOS, ...generosDisponiveis])
+  ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  // Garante que se o gênero selecionado deixou de existir, volta para 'Todos'
+  const generoAtivo =
+    generoSelecionado === 'Todos' || generosDisponiveis.includes(generoSelecionado)
+      ? generoSelecionado
+      : 'Todos';
+
+  // 2. Filtra por texto (título, autor, editora ou qualquer gênero) e pelo gênero clicado
+  const livrosFiltrados = livros
+    .filter((l) => {
+      const generosDoLivro = extrairGenerosLivro(l.categoria);
+      const bateGenero = generoAtivo === 'Todos' || generosDoLivro.includes(generoAtivo);
+      const termo = busca.toLowerCase().trim();
+      const bateTexto =
+        !termo ||
+        l.titulo.toLowerCase().includes(termo) ||
+        l.autor.toLowerCase().includes(termo) ||
+        (l.editora && l.editora.toLowerCase().includes(termo)) ||
+        generosDoLivro.some((g) => g.toLowerCase().includes(termo));
+      return bateGenero && bateTexto;
+    })
+    .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
+
+  // 3. Agrupa por gênero (se um gênero específico estiver selecionado, mostra só a seção dele;
+  // se estiver em "Todos", mostra todas as seções em ordem alfabética, incluindo livros multi-gênero em cada seção correspondente)
+  const generosParaExibir =
+    generoAtivo === 'Todos' ? generosDisponiveis : [generoAtivo];
+
+  const livrosAgrupadosPorGenero = generosParaExibir
+    .map((genero) => ({
+      genero,
+      itens: livrosFiltrados.filter((l) => extrairGenerosLivro(l.categoria).includes(genero)),
+    }))
+    .filter((grupo) => grupo.itens.length > 0);
 
   const meusEmprestimos = emprestimos.filter((e) => e.usuario_id === session.user.id);
+
+  // Renderiza o seletor múltiplo de gêneros nos modais de Cadastrar e Editar Livro
+  function renderSeletorMultiplosGeneros(
+    selecionados: string[],
+    setSelecionados: (v: string[]) => void,
+    valorCustom: string,
+    setValorCustom: (v: string) => void
+  ) {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-medium text-slate-700">
+            Gêneros *{' '}
+            <span className="text-slate-400 font-normal">(pode marcar mais de um)</span>
+          </label>
+          <span className="text-[11px] font-semibold text-[#0B2273]">
+            {selecionados.length} selecionado(s)
+          </span>
+        </div>
+
+        {/* Etiquetas já selecionadas */}
+        {selecionados.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 p-2 rounded-lg bg-sky-50 border border-sky-200">
+            {selecionados
+              .slice()
+              .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+              .map((g) => (
+                <span
+                  key={g}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#0B2273] text-amber-300"
+                >
+                  {g}
+                  <button
+                    type="button"
+                    onClick={() => setSelecionados(toggleGenero(selecionados, g))}
+                    className="hover:text-white"
+                    title="Remover gênero"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+          </div>
+        )}
+
+        {/* Lista clicável de gêneros */}
+        <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 border border-slate-200 rounded-lg bg-slate-50">
+          {opcoesGenerosAdmin.map((g) => {
+            const ativo = selecionados.includes(g);
+            return (
+              <button
+                type="button"
+                key={g}
+                onClick={() => setSelecionados(toggleGenero(selecionados, g))}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                  ativo
+                    ? 'bg-[#0B2273] text-amber-300 border-[#0B2273]'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {ativo ? '✓ ' : '+ '}
+                {g}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Campo para criar um novo gênero personalizado */}
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={valorCustom}
+            onChange={(e) => setValorCustom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                adicionarGeneroPersonalizado(
+                  selecionados,
+                  valorCustom,
+                  setSelecionados,
+                  setValorCustom
+                );
+              }
+            }}
+            placeholder="Outro gênero? Digite e clique em Adicionar..."
+            className="flex-1 px-2.5 py-1.5 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg text-xs"
+          />
+          <button
+            type="button"
+            onClick={() =>
+              adicionarGeneroPersonalizado(
+                selecionados,
+                valorCustom,
+                setSelecionados,
+                setValorCustom
+              )
+            }
+            className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-bold shrink-0"
+          >
+            Adicionar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Função auxiliar para renderizar o cartão de cada livro
+  function renderCardLivro(livro: Livro, chavePrefixo = '') {
+    const disponivel = livro.exemplares_disponiveis > 0;
+    const jaPeguei = meusEmprestimos.some((e) => e.livro_id === livro.id);
+    const generosLivro = extrairGenerosLivro(livro.categoria);
+
+    return (
+      <div
+        key={`${chavePrefixo}${livro.id}`}
+        className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-3"
+      >
+        <div className="flex gap-3">
+          <div className="w-16 h-24 rounded-lg bg-slate-100 border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
+            {livro.capa_url ? (
+              <img
+                src={livro.capa_url}
+                alt={`Capa de ${livro.titulo}`}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <BookOpen className="w-6 h-6 text-slate-400" />
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="font-bold text-slate-900 leading-snug">{livro.titulo}</h2>
+
+              {perfil?.is_admin && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => abrirModalEdicaoLivro(livro)}
+                    title="Editar livro"
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#0B2273] transition"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => excluirLivro(livro)}
+                    title="Excluir livro"
+                    className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <p className="text-sm text-slate-700 mt-0.5">{livro.autor}</p>
+            <p className="text-xs text-slate-500">
+              Editora: {livro.editora || 'Não informada'}
+            </p>
+
+            {/* Etiquetas de todos os gêneros do livro */}
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {generosLivro.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGeneroSelecionado(g)}
+                  title={`Filtrar pelo gênero ${g}`}
+                  className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition"
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-2">
+              <span
+                className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                  disponivel ? 'bg-sky-100 text-[#0B2273]' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {livro.exemplares_disponiveis === 0
+                  ? `0 cópias disponíveis (de ${livro.exemplares_total})`
+                  : livro.exemplares_disponiveis === 1
+                  ? `1 cópia disponível (de ${livro.exemplares_total})`
+                  : `${livro.exemplares_disponiveis} cópias disponíveis (de ${livro.exemplares_total})`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <button
+            onClick={() => abrirComentarios(livro)}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50"
+          >
+            <MessageSquare className="w-4 h-4" /> Resenhas
+          </button>
+
+          {jaPeguei ? (
+            <span className="flex-1 text-center py-2 px-3 rounded-lg bg-slate-100 text-slate-600 text-xs font-medium">
+              Já está com você
+            </span>
+          ) : (
+            <button
+              disabled={!disponivel}
+              onClick={() => abrirModalEmprestimo(livro)}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition ${
+                disponivel
+                  ? 'bg-[#0B2273] hover:bg-[#081957] text-amber-300'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              {disponivel ? 'Pegar Emprestado' : 'Indisponível'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen pb-16 bg-slate-50 text-slate-900">
@@ -1043,120 +1379,111 @@ export default function BibliotecaApp() {
           </button>
         </div>
 
-        {/* ABA 1: CATÁLOGO */}
+        {/* ABA 1: CATÁLOGO AGRUPADO POR GÊNERO E EM ORDEM ALFABÉTICA */}
         {aba === 'catalogo' && (
           <div className="mt-4 space-y-4">
+            {/* Barra de Busca */}
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
               <input
                 type="text"
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar por título, autor ou editora..."
-                className="w-full pl-9 pr-4 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
+                placeholder="Buscar por título, autor, editora ou gênero..."
+                className="w-full pl-9 pr-8 py-2 bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0B2273]"
               />
+              {busca && (
+                <button
+                  onClick={() => setBusca('')}
+                  title="Limpar busca"
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
-            <div className="space-y-3">
-              {livrosFiltrados.map((livro) => {
-                const disponivel = livro.exemplares_disponiveis > 0;
-                const jaPeguei = meusEmprestimos.some((e) => e.livro_id === livro.id);
-
-                return (
-                  <div
-                    key={livro.id}
-                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-3"
+            {/* Filtro Rápido por Gênero (Ordem Alfabética) */}
+            {generosDisponiveis.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <Tag className="w-3.5 h-3.5 text-[#0B2273]" />
+                  <span>Filtrar por gênero:</span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5">
+                  <button
+                    onClick={() => setGeneroSelecionado('Todos')}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+                      generoAtivo === 'Todos'
+                        ? 'bg-[#0B2273] text-amber-300 border-[#0B2273] shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
                   >
-                    <div className="flex gap-3">
-                      <div className="w-16 h-24 rounded-lg bg-slate-100 border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
-                        {livro.capa_url ? (
-                          <img
-                            src={livro.capa_url}
-                            alt={`Capa de ${livro.titulo}`}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <BookOpen className="w-6 h-6 text-slate-400" />
-                        )}
-                      </div>
+                    Todos ({livros.length})
+                  </button>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <h2 className="font-bold text-slate-900 leading-snug">{livro.titulo}</h2>
+                  {generosDisponiveis.map((genero) => {
+                    const qtdGenero = livros.filter((l) =>
+                      extrairGenerosLivro(l.categoria).includes(genero)
+                    ).length;
 
-                          {perfil?.is_admin && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                onClick={() => abrirModalEdicaoLivro(livro)}
-                                title="Editar livro"
-                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#0B2273] transition"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => excluirLivro(livro)}
-                                title="Excluir livro"
-                                className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        <p className="text-sm text-slate-700 mt-0.5">{livro.autor}</p>
-                        <p className="text-xs text-slate-500">
-                          Editora: {livro.editora || 'Não informada'} • {livro.categoria}
-                        </p>
-
-                        <div className="mt-2">
-                          <span
-                            className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                              disponivel
-                                ? 'bg-sky-100 text-[#0B2273]'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {livro.exemplares_disponiveis === 0
-                              ? `0 cópias disponíveis (de ${livro.exemplares_total})`
-                              : livro.exemplares_disponiveis === 1
-                              ? `1 cópia disponível (de ${livro.exemplares_total})`
-                              : `${livro.exemplares_disponiveis} cópias disponíveis (de ${livro.exemplares_total})`}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    return (
                       <button
-                        onClick={() => abrirComentarios(livro)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50"
+                        key={genero}
+                        onClick={() => setGeneroSelecionado(genero)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+                          generoAtivo === genero
+                            ? 'bg-[#0B2273] text-amber-300 border-[#0B2273] shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
                       >
-                        <MessageSquare className="w-4 h-4" /> Resenhas
+                        {genero} ({qtdGenero})
                       </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-                      {jaPeguei ? (
-                        <span className="flex-1 text-center py-2 px-3 rounded-lg bg-slate-100 text-slate-600 text-xs font-medium">
-                          Já está com você
-                        </span>
-                      ) : (
-                        <button
-                          disabled={!disponivel}
-                          onClick={() => abrirModalEmprestimo(livro)}
-                          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition ${
-                            disponivel
-                              ? 'bg-[#0B2273] hover:bg-[#081957] text-amber-300'
-                              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                          }`}
-                        >
-                          {disponivel ? 'Pegar Emprestado' : 'Indisponível'}
-                        </button>
-                      )}
+            {/* Listagem Separada por Seção de Gênero (Ordem Alfabética) */}
+            {livrosAgrupadosPorGenero.length === 0 ? (
+              <div className="text-center py-10 bg-white rounded-xl border border-slate-200 space-y-2">
+                <p className="text-sm font-medium text-slate-600">
+                  Nenhum livro encontrado com esse filtro.
+                </p>
+                {(busca || generoAtivo !== 'Todos') && (
+                  <button
+                    onClick={() => {
+                      setBusca('');
+                      setGeneroSelecionado('Todos');
+                    }}
+                    className="text-xs font-bold text-[#0B2273] hover:underline"
+                  >
+                    Limpar filtros e mostrar todo o acervo
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {livrosAgrupadosPorGenero.map(({ genero, itens }) => (
+                  <section key={genero} className="space-y-3">
+                    <div className="flex items-center justify-between border-b-2 border-[#0B2273]/15 pb-1.5">
+                      <h3 className="text-sm font-extrabold text-[#0B2273] uppercase tracking-wide flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
+                        {genero}
+                      </h3>
+                      <span className="text-xs font-semibold text-slate-500">
+                        {itens.length} {itens.length === 1 ? 'obra' : 'obras'}
+                      </span>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+
+                    <div className="space-y-3">
+                      {itens.map((livro) => renderCardLivro(livro, `${genero}-`))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1544,16 +1871,12 @@ export default function BibliotecaApp() {
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-medium text-slate-700">Categoria</label>
-                <input
-                  type="text"
-                  placeholder="Ex.: História Militar, Literatura"
-                  value={categoria}
-                  onChange={(e) => setCategoria(e.target.value)}
-                  className="w-full px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 border rounded-lg text-sm mt-1"
-                />
-              </div>
+              {renderSeletorMultiplosGeneros(
+                generosNovoLivro,
+                setGenerosNovoLivro,
+                novoGeneroCustom,
+                setNovoGeneroCustom
+              )}
 
               <div>
                 <label className="text-xs font-medium text-slate-700">
@@ -1645,15 +1968,12 @@ export default function BibliotecaApp() {
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-medium text-slate-700">Categoria</label>
-                <input
-                  type="text"
-                  value={editCategoria}
-                  onChange={(e) => setEditCategoria(e.target.value)}
-                  className="w-full px-3 py-2 bg-white text-slate-900 border rounded-lg text-sm mt-1"
-                />
-              </div>
+              {renderSeletorMultiplosGeneros(
+                editGeneros,
+                setEditGeneros,
+                editGeneroCustom,
+                setEditGeneroCustom
+              )}
 
               <div>
                 <label className="text-xs font-medium text-slate-700">
@@ -1743,7 +2063,6 @@ export default function BibliotecaApp() {
               </button>
             </div>
 
-            {/* Sub-abas do Modal Admin */}
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
               <button
                 onClick={() => setAbaModalMembros('solicitacoes')}
@@ -1830,7 +2149,6 @@ export default function BibliotecaApp() {
                 </div>
               ) : (
                 <>
-                  {/* Formulário Cadastro Manual */}
                   <form
                     onSubmit={cadastrarCadete}
                     className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3"
@@ -1926,7 +2244,6 @@ export default function BibliotecaApp() {
                     </button>
                   </form>
 
-                  {/* Lista de Membros Cadastrados */}
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-slate-700">
                       Membros Cadastrados ({membros.length})
