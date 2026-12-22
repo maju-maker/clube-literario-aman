@@ -102,7 +102,7 @@ const TURMAS_AMAN = [
     ],
   },
 ];
-
+[
 // Lista enxuta e padronizada de gêneros literários
 const GENEROS_SUGERIDOS = [
   'Biografia e Memórias',
